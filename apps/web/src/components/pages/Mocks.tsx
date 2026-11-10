@@ -50,7 +50,11 @@ export default function Mocks({ store, autoOpen = false }: { store: Store; autoO
     setOpen(false); setError("");
     toast({ title: "Mock recorded", tone: "success" });
   };
-  const remove = (m: Mock) => { store.removeMock(m.id); toast({ title: `Deleted “${m.name}”`, action: { label: "Undo", onClick: () => store.restoreMock(m) } }); };
+  const remove = (m: Mock) => {
+    if (!window.confirm(`Delete the mock test “${m.name}”?`)) return;
+    store.removeMock(m.id);
+    toast({ title: `Deleted “${m.name}”`, action: { label: "Undo", onClick: () => store.restoreMock(m) } });
+  };
 
   return (
     <div className="stack">

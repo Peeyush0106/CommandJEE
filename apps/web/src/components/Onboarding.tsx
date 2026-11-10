@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Plus, Trash2 } from "lucide-react";
-import { CardHead } from "./ui";
+import { CardHead, ConfirmDialog } from "./ui";
 import { fmtMinutes } from "../lib/date";
+import { readProfilePhoto } from "../lib/profilePhoto";
 import type { Store, StudyClass } from "../lib/store";
 
 const STEPS = ["Profile", "Classes", "Study preferences", "Review"];
@@ -12,7 +13,15 @@ const weekNumber = (index: number) => (index + 1) % 7;
 export default function Onboarding({ store }: { store: Store }) {
   const [step, setStep] = useState(0);
   const [newClass, setNewClass] = useState({ title: "", subject: "", time: "16:00", minutes: 60, weekdays: [1, 3, 5] });
+  const [classToRemove, setClassToRemove] = useState<StudyClass | null>(null);
+  const [photoError, setPhotoError] = useState("");
   const { state } = store;
+  const setProfilePhoto = async (file?: File) => {
+    if (!file) return;
+    setPhotoError("");
+    try { store.setProfile({ photoDataUrl: await readProfilePhoto(file) }); }
+    catch (reason) { setPhotoError(reason instanceof Error ? reason.message : "Could not save this image."); }
+  };
   const addClass = () => {
     if (!newClass.title.trim() || !newClass.weekdays.length) return;
     const item: StudyClass = {
@@ -37,6 +46,12 @@ export default function Onboarding({ store }: { store: Store }) {
         </div>
         {step === 0 && <section className="stack">
           <CardHead title="Your study profile" sub="This helps personalise your preparation workspace." />
+          <label className="label" htmlFor="ob-photo">Profile picture <span className="muted">(optional)</span></label>
+          <div className="profile-photo-picker">
+            <div className="avatar xl">{state.profile.photoDataUrl ? <img src={state.profile.photoDataUrl} alt="Profile preview" /> : state.profile.name.trim().slice(0, 1).toUpperCase() || "A"}</div>
+            <input id="ob-photo" className="field" type="file" accept="image/*" onChange={(e) => void setProfilePhoto(e.target.files?.[0])} />
+          </div>
+          {photoError && <p className="auth-message error" role="alert">{photoError}</p>}
           <label className="label" htmlFor="ob-name">Name</label>
           <input id="ob-name" className="field" autoComplete="name" maxLength={40} value={state.profile.name} onChange={(e) => store.setProfile({ name: e.target.value })} />
           <label className="label" htmlFor="ob-class">Current class</label>
@@ -53,7 +68,7 @@ export default function Onboarding({ store }: { store: Store }) {
         </section>}
         {step === 1 && <section className="stack">
           <CardHead title="Recurring classes" sub="Optional. Set regular coaching or tutorial times; exceptions can be managed later." />
-          {state.classes.map((item) => <div className="class-chip" key={item.id}><span className="grow"><b>{item.title}</b><small>{item.weekdays.map((day) => WEEKDAYS[day === 0 ? 6 : day - 1]).join(", ")} · {item.time} · {fmtMinutes(item.minutes)}</small></span><button className="icon-btn" aria-label={`Remove ${item.title}`} onClick={() => store.removeClass(item.id)}><Trash2 size={15} /></button></div>)}
+          {state.classes.map((item) => <div className="class-chip" key={item.id}><span className="grow"><b>{item.title}</b><small>{item.weekdays.map((day) => WEEKDAYS[day === 0 ? 6 : day - 1]).join(", ")} · {item.time} · {fmtMinutes(item.minutes)}</small></span><button className="icon-btn" aria-label={`Remove ${item.title}`} onClick={() => setClassToRemove(item)}><Trash2 size={15} /></button></div>)}
           <label className="label" htmlFor="ob-class-title">Class name</label>
           <input id="ob-class-title" className="field" placeholder="e.g. Physics coaching" maxLength={60} value={newClass.title} onChange={(e) => setNewClass({ ...newClass, title: e.target.value })} />
           <label className="label" htmlFor="ob-class-subject">Subject <span className="muted">(optional)</span></label>
@@ -96,6 +111,7 @@ export default function Onboarding({ store }: { store: Store }) {
             : <button className="btn primary" disabled={!state.profile.name.trim() || !state.profile.studentClass || !state.profile.attempt} onClick={finish}><Check size={15} /> Finish setup</button>}
         </footer>
       </section>
+      {classToRemove && <ConfirmDialog title="Remove recurring class?" message={`Remove “${classToRemove.title}” from your weekly schedule?`} confirmLabel="Remove class" danger onClose={() => setClassToRemove(null)} onConfirm={() => store.removeClass(classToRemove.id)} />}
     </main>
   );
 }

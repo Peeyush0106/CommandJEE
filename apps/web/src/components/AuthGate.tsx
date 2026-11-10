@@ -26,6 +26,8 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [deletionPassword, setDeletionPassword] = useState("");
+  const [deletionEmail, setDeletionEmail] = useState("");
+  const [deletionPhrase, setDeletionPhrase] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [working, setWorking] = useState(false);
@@ -131,10 +133,18 @@ export default function AuthGate({ children }: AuthGateProps) {
     event.preventDefault();
     const firestore = db;
     if (!user || !auth || !firestore || !user.email) return;
+    if (deletionEmail.trim().toLowerCase() !== user.email.toLowerCase()) {
+      setError("Enter the email address for this account.");
+      return;
+    }
+    if (deletionPhrase !== `DELETE ${user.email}`) {
+      setError(`Type DELETE ${user.email} exactly to continue.`);
+      return;
+    }
     setWorking(true);
     setError("");
     try {
-      const credential = EmailAuthProvider.credential(user.email, deletionPassword);
+      const credential = EmailAuthProvider.credential(deletionEmail.trim(), deletionPassword);
       await reauthenticateWithCredential(user, credential);
       await deleteDoc(doc(firestore, "users", user.uid, "workspace", "state"));
       await deleteDoc(doc(firestore, "users", user.uid, "account", "state"));
@@ -158,9 +168,13 @@ export default function AuthGate({ children }: AuthGateProps) {
       <h1>Account deletion is ready</h1>
       <p className="muted">The 30-day recovery period has ended. Re-enter your password to remove your CommandJEE data and account.</p>
       <form className="auth-form" onSubmit={finishExpiredDeletion}>
+        <label className="label" htmlFor="delete-email">Account email</label>
+        <input id="delete-email" className="field" type="email" autoComplete="email" required value={deletionEmail} onChange={(e) => setDeletionEmail(e.target.value)} />
         <label className="label" htmlFor="delete-password">Email password</label>
         <input id="delete-password" className="field" type="password" autoComplete="current-password" required value={deletionPassword} onChange={(e) => setDeletionPassword(e.target.value)} />
-        <button className="btn danger block" disabled={working}>{working ? "Removing account…" : "Permanently delete account"}</button>
+        <label className="label" htmlFor="delete-confirmation">Type <code className="confirm-phrase">DELETE {user.email}</code></label>
+        <input id="delete-confirmation" className="field" required value={deletionPhrase} onChange={(e) => setDeletionPhrase(e.target.value)} />
+        <button className="btn danger block" disabled={working || !deletionEmail.trim() || !deletionPassword || !deletionPhrase}>{working ? "Removing account…" : "Permanently delete account"}</button>
       </form>
       <AuthMessage error={error} />
       <button className="text-btn" onClick={() => void signOutUser()}>Sign out</button>

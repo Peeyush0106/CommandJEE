@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, CalendarClock, CalendarDays, CalendarPlus, ChartNoAxesCombined, CheckCircle2, Ellipsis, LayoutDashboard, ListTodo, RefreshCw, Settings as SettingsIcon, Sparkles, Timer, User as UserIcon, X } from "lucide-react";
 import type { Subject } from "@commandjee/shared";
-import { Modal, ToastContext, type ToastInput } from "./ui";
+import { ConfirmDialog, Modal, ToastContext, type ToastInput } from "./ui";
 import EventWizard from "./EventWizard";
 import { CountdownChip, NowProvider, SidebarClock } from "./Now";
 import { PomodoroProvider, PomodoroScreen, usePomodoro } from "./Pomodoro";
@@ -73,6 +73,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
   const pomo = usePomodoro();
   const [route, setRoute] = useState<Route>({ page: "dashboard", param: null });
   const [wizard, setWizard] = useState<{ date?: string } | null>(null);
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [more, setMore] = useState(false);
   const [help, setHelp] = useState(false);
   const [toasts, setToasts] = useState<(ToastInput & { id: number })[]>([]);
@@ -98,8 +99,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
   const deleteTask = (id: string) => {
     const t = state.tasks.find((x) => x.id === id);
     if (!t) return;
-    store.removeTask(id);
-    toast({ title: `Deleted “${t.title}”`, action: { label: "Undo", onClick: () => store.restoreTask(t) } });
+    setTaskToDelete(t);
   };
   const saveTask = (t: Task) => {
     store.addTask(t);
@@ -165,9 +165,9 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
             <div className="top-actions">
               <CountdownChip examDate={state.examDate} onClick={() => go("settings")} />
               <button className="btn primary add-btn" onClick={() => addBlock()} aria-label="Add study block"><CalendarPlus size={16} /><span className="hide-md">Add study block</span></button>
-              <ProfileMenu name={state.profile.name} theme={theme}
+              <ProfileMenu name={state.profile.name} photoDataUrl={state.profile.photoDataUrl} theme={theme}
                 onProfile={() => go("profile")} onSettings={() => go("settings")} onToday={() => go("today")} onAddBlock={() => addBlock()} onPomodoro={openPomodoro}
-                onAddMock={() => go("mocks/new")} onTheme={() => store.setTheme(theme === "dark" ? "light" : "dark")} onExport={() => go("settings")} onShortcuts={() => setHelp(true)} />
+                onAddMock={() => go("mocks/new")} onTheme={() => store.setTheme(theme === "dark" ? "light" : "dark")} onShortcuts={() => setHelp(true)} />
             </div>
           </header>
 
@@ -199,6 +199,10 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
 
         <Island tasks={state.tasks} openToday={() => go("today")} />
 
+        {taskToDelete && <ConfirmDialog title="Delete study block?" message={`Delete “${taskToDelete.title}”?`} confirmLabel="Delete block" danger onClose={() => setTaskToDelete(null)} onConfirm={() => {
+          store.removeTask(taskToDelete.id);
+          toast({ title: `Deleted “${taskToDelete.title}”`, action: { label: "Undo", onClick: () => store.restoreTask(taskToDelete) } });
+        }} />}
         {more && (
           <Modal title="More" size="sm" onClose={() => setMore(false)}>
             <div className="more-list">

@@ -244,7 +244,9 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
                       <button key={t} type="button" className={`chip ${b.tasks.includes(t) ? "on" : ""}`} aria-pressed={b.tasks.includes(t)} disabled={taskOptions(type).length === 1} onClick={() => toggleTask(i, t)}>{t}</button>
                     ))}
                   </div>
-                  <button className="icon-btn" aria-label={`Remove ${b.chapter}`} onClick={() => setBlocks((bs) => bs.filter((_, j) => j !== i))}><X size={16} /></button>
+                  <button className="icon-btn" aria-label={`Remove ${b.chapter}`} onClick={() => {
+                    if (window.confirm(`Remove ${b.chapter} from this study block?`)) setBlocks((bs) => bs.filter((_, j) => j !== i));
+                  }}><X size={16} /></button>
                 </div>
               ))}
             </div>

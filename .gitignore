@@ -9,3 +9,4 @@ dist
 *.jks
 *.keystore
 *.tsbuildinfo
+/functions/lib/

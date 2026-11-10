@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { CalendarPlus, Trash2 } from "lucide-react";
-import { CardHead } from "./ui";
+import { CardHead, ConfirmDialog } from "./ui";
 import type { Store, StudyClass } from "../lib/store";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -14,6 +14,9 @@ export default function ClassManager({ store }: { store: Store }) {
   const [cancelled, setCancelled] = useState(false);
   const [movedDate, setMovedDate] = useState("");
   const [overrideTime, setOverrideTime] = useState("");
+  const [classToRemove, setClassToRemove] = useState<StudyClass | null>(null);
+  const [confirmOccurrenceCancellation, setConfirmOccurrenceCancellation] = useState(false);
+  const [confirmExceptionReset, setConfirmExceptionReset] = useState(false);
   const classes = store.state.classes;
 
   const addClass = () => {
@@ -42,7 +45,7 @@ export default function ClassManager({ store }: { store: Store }) {
     <CardHead title="Recurring classes" sub="Weekly rules appear on Today and Calendar. Exceptions change only one occurrence." />
     {classes.length > 0 && <div className="list class-list">{classes.map((item) => <div className="row-item" key={item.id}>
       <div className="grow"><b>{item.title}</b><div className="muted small">{DAYS.filter((_, i) => item.weekdays.includes(weekdayNumber(i))).join(", ")} · {item.time} · {item.minutes} min · {item.subject}</div></div>
-      <button className="icon-btn" aria-label={`Remove ${item.title}`} onClick={() => store.removeClass(item.id)}><Trash2 size={15} /></button>
+      <button className="icon-btn" aria-label={`Remove ${item.title}`} onClick={() => setClassToRemove(item)}><Trash2 size={15} /></button>
     </div>)}</div>}
     <div className="class-form">
       <label className="label" htmlFor="class-title">Class title</label><input id="class-title" className="field" maxLength={60} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Mathematics coaching" />
@@ -58,8 +61,16 @@ export default function ClassManager({ store }: { store: Store }) {
       <label className="label" htmlFor="class-occurrence">Original date</label><input id="class-occurrence" className="field" type="date" value={occurrenceDate} onChange={(e) => setOccurrenceDate(e.target.value)} />
       <label className="class-check"><input type="checkbox" checked={cancelled} onChange={(e) => setCancelled(e.target.checked)} /> Cancel this occurrence</label>
       {!cancelled && <div className="form-grid"><div><label className="label" htmlFor="class-move-date">Move to date <span className="muted">(optional)</span></label><input id="class-move-date" className="field" type="date" value={movedDate} onChange={(e) => setMovedDate(e.target.value)} /></div><div><label className="label" htmlFor="class-override-time">Change time <span className="muted">(optional)</span></label><input id="class-override-time" className="field" type="time" value={overrideTime} onChange={(e) => setOverrideTime(e.target.value)} /></div></div>}
-      <button className="btn" disabled={!selectedId || !occurrenceDate} onClick={saveException}>Save occurrence change</button>
+      <button className="btn" disabled={!selectedId || !occurrenceDate} onClick={() => {
+        const existing = classes.find((item) => item.id === selectedId)?.exceptions[occurrenceDate];
+        if (cancelled) setConfirmOccurrenceCancellation(true);
+        else if (existing && !movedDate && !overrideTime) setConfirmExceptionReset(true);
+        else saveException();
+      }}>Save occurrence change</button>
     </div>}
     <p className="muted small">Class schedules stay as recurring rules; dates are not copied into your saved task list.</p>
+    {classToRemove && <ConfirmDialog title="Remove recurring class?" message={`Remove “${classToRemove.title}” from your weekly schedule?`} confirmLabel="Remove class" danger onClose={() => setClassToRemove(null)} onConfirm={() => store.removeClass(classToRemove.id)} />}
+    {confirmOccurrenceCancellation && <ConfirmDialog title="Cancel this class occurrence?" message={`Cancel the occurrence on ${occurrenceDate}? This does not change the weekly schedule.`} confirmLabel="Cancel occurrence" danger onClose={() => setConfirmOccurrenceCancellation(false)} onConfirm={saveException} />}
+    {confirmExceptionReset && <ConfirmDialog title="Restore weekly class schedule?" message={`Remove the exception for ${occurrenceDate} and restore the regular weekly class?`} confirmLabel="Restore schedule" danger onClose={() => setConfirmExceptionReset(false)} onConfirm={saveException} />}
   </section>;
 }

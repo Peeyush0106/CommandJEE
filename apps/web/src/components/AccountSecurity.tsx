@@ -12,7 +12,8 @@ type AccountMeta = { deletionRequestedAt?: number; exportRequestedAt?: number; e
 const DAY = 24 * 60 * 60 * 1000;
 
 export default function AccountSecurity({ user, state, meta, signOut }: { user: User; state: State; meta: AccountMeta; signOut: () => Promise<void> }) {
-  const [action, setAction] = useState<"export" | "delete" | null>(null);
+  const [action, setAction] = useState<"export" | "delete" | "download" | null>(null);
+  const [confirmationEmail, setConfirmationEmail] = useState("");
   const [password, setPassword] = useState("");
   const [phrase, setPhrase] = useState("");
   const [error, setError] = useState("");
@@ -42,20 +43,20 @@ export default function AccountSecurity({ user, state, meta, signOut }: { user: 
   };
 
   const downloadExport = async () => {
-    if (!db || !exportReady) return;
-    try {
-      const exportDownloadedAt = Date.now();
-      await setDoc(doc(db, "users", user.uid, "account", "state"), { exportDownloadedAt }, { merge: true });
-      setAccountMeta({ ...accountMeta, exportDownloadedAt });
-      exportBackup(state);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not record the data export.");
-    }
+    if (!db || !exportReady) throw new Error("The requested export is not currently available.");
+    const exportDownloadedAt = Date.now();
+    await setDoc(doc(db, "users", user.uid, "account", "state"), { exportDownloadedAt }, { merge: true });
+    setAccountMeta({ ...accountMeta, exportDownloadedAt });
+    exportBackup(state);
   };
 
   const submitAction = async () => {
-    if (!db || !user.email) return;
-    const expected = action === "export" ? "EXPORT MY DATA" : `DELETE ${user.email}`;
+    if (!action || !db || !user.email) return;
+    const expected = action === "delete" ? `DELETE ${user.email}` : "EXPORT MY DATA";
+    if (confirmationEmail.trim().toLowerCase() !== user.email.toLowerCase()) {
+      setError("Enter the email address for this account.");
+      return;
+    }
     if (phrase !== expected) {
       setError(`Type ${expected} exactly to continue.`);
       return;
@@ -68,16 +69,19 @@ export default function AccountSecurity({ user, state, meta, signOut }: { user: 
     setError("");
     setMessage("");
     try {
-      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(confirmationEmail.trim(), password));
       const now = Date.now();
       const ref = doc(db, "users", user.uid, "account", "state");
-      if (action === "export") {
+      if (action === "download") {
+        await downloadExport();
+        setMessage("Your requested export has been downloaded.");
+      } else if (action === "export") {
         const next: AccountMeta = { ...accountMeta, exportRequestedAt: now, exportAvailableAt: now + DAY, exportLastAt: now };
         delete next.deletionRequestedAt;
         delete next.exportDownloadedAt;
         await setDoc(ref, { exportRequestedAt: now, exportAvailableAt: now + DAY, exportLastAt: now, exportDownloadedAt: null }, { merge: true });
         setAccountMeta(next);
-        setMessage("Export request confirmed. Your download unlocks after a 24-hour wait.");
+        setMessage("Export request initiated, come back after 24 hours to access");
       } else {
         await setDoc(ref, { deletionRequestedAt: now }, { merge: true });
         setAccountMeta({ ...accountMeta, deletionRequestedAt: now });
@@ -109,27 +113,31 @@ export default function AccountSecurity({ user, state, meta, signOut }: { user: 
       </div>
       <div className="account-actions">
         {exportReady
-          ? <button className="btn primary" onClick={() => void downloadExport()}><Download size={15} /> Download requested export</button>
-          : <button className="btn" disabled={exportCooldown} onClick={() => { setAction("export"); setError(""); setPhrase(""); }}><Download size={15} />{exportCooldown ? "Export cooldown active" : "Request data export"}</button>}
-        <button className="btn danger" onClick={() => { setAction("delete"); setError(""); setPhrase(""); }}><Trash2 size={15} /> Schedule account deletion</button>
+          ? <button className="btn primary" onClick={() => { setAction("download"); setError(""); setMessage(""); setConfirmationEmail(""); setPassword(""); setPhrase(""); }}><Download size={15} /> Download requested export</button>
+          : <button className="btn" disabled={exportCooldown} onClick={() => { setAction("export"); setError(""); setMessage(""); setConfirmationEmail(""); setPassword(""); setPhrase(""); }}><Download size={15} />{exportCooldown ? "Export cooldown active" : "Request data export"}</button>}
+        <button className="btn danger" onClick={() => { setAction("delete"); setError(""); setMessage(""); setConfirmationEmail(""); setPassword(""); setPhrase(""); }}><Trash2 size={15} /> Schedule account deletion</button>
         <button className="btn" onClick={() => void signOut()}><LogOut size={15} /> Sign out</button>
       </div>
-      {exportReadyAt && !exportReady && !exportExpired && !accountMeta.exportDownloadedAt && <p className="muted small">Export download available {new Date(exportReadyAt).toLocaleString()} after the 24-hour delay.</p>}
+      {exportReadyAt && !exportReady && !exportExpired && !accountMeta.exportDownloadedAt && <p className="muted small">Export will be ready in 24 hours.</p>}
       {exportExpired && <p className="muted small">The one-hour download window expired. A new export can be requested after the 30-day cooldown.</p>}
       {accountMeta.exportDownloadedAt && <p className="muted small">Your requested export has been downloaded.</p>}
       {accountMeta.deletionRequestedAt && <p className="warn">Deletion is scheduled for a 30-day recovery period. Logging in during that period cancels it automatically.</p>}
       {action && <div className="account-confirm">
-        <div className="row"><ShieldAlert size={18} /><b>{action === "export" ? "Confirm a delayed data export" : "Confirm account deletion"}</b></div>
-        <p className="muted small">{action === "export"
-          ? "Your complete workspace will be downloadable after 24 hours. Exports are limited to one every 30 days."
-          : "Your account is marked for deletion for 30 days. Sign in during that period to automatically restore it. With free-only hosting, final cleanup runs when you return after the grace period; no paid scheduled function is enabled."}</p>
+        <div className="row"><ShieldAlert size={18} /><b>{action === "delete" ? "Confirm account deletion" : action === "download" ? "Confirm export download" : "Confirm data export"}</b></div>
+        <p className="muted small">{action === "delete"
+          ? "Your account is marked for deletion for 30 days. Sign in during that period to automatically restore it. With free-only hosting, final cleanup runs when you return after the grace period; no paid scheduled function is enabled."
+          : action === "download"
+            ? "Re-enter your account email and password to download the requested workspace export."
+            : "Export will be ready in 24 hours. Exports are limited to one every 30 days."}</p>
+        <label className="label" htmlFor={`${action}-email`}>Confirm your account email</label>
+        <input id={`${action}-email`} className="field" type="email" autoComplete="email" value={confirmationEmail} onChange={(e) => setConfirmationEmail(e.target.value)} />
         <label className="label" htmlFor={`${action}-password`}>Re-enter your email password</label>
         <input id={`${action}-password`} className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        <label className="label" htmlFor={`${action}-phrase`}>Type <code>{action === "export" ? "EXPORT MY DATA" : `DELETE ${user.email}`}</code></label>
+        <label className="label" htmlFor={`${action}-phrase`}>Type <code className="confirm-phrase">{action === "delete" ? `DELETE ${user.email}` : "EXPORT MY DATA"}</code></label>
         <input id={`${action}-phrase`} className="field" value={phrase} onChange={(e) => setPhrase(e.target.value)} />
         <div className="account-actions">
-          <button className={`btn ${action === "delete" ? "danger" : "primary"}`} disabled={busy || !password || !phrase} onClick={() => void submitAction()}>{busy ? "Confirming…" : action === "export" ? "Confirm export request" : "Confirm deletion"}</button>
-          <button className="btn" disabled={busy} onClick={() => setAction(null)}>Cancel</button>
+          <button className={`btn ${action === "delete" ? "danger" : "primary"}`} disabled={busy || !confirmationEmail.trim() || !password || !phrase} onClick={() => void submitAction()}>{busy ? "Confirming…" : action === "delete" ? "Confirm deletion" : action === "download" ? "Confirm and download" : "Confirm export request"}</button>
+          <button className="btn" disabled={busy} onClick={() => { setAction(null); setConfirmationEmail(""); setPassword(""); setPhrase(""); }}>Cancel</button>
         </div>
       </div>}
       {error && <p className="auth-message error" role="alert">{error}</p>}

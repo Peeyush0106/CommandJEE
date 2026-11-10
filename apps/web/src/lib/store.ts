@@ -13,7 +13,7 @@ export type Task = {
 };
 export type Mock = { id: string; name: string; date: string; p: number; c: number; m: number; notes: string };
 export type FocusEntry = { id: string; date: string; minutes: number; taskId?: string; at: number };
-export type Profile = { name: string; targetScore: string; studentClass: string; attempt: string };
+export type Profile = { name: string; targetScore: string; studentClass: string; attempt: string; photoDataUrl: string };
 export type StudyClass = {
   id: string; title: string; subject: string; weekdays: number[]; time: string; minutes: number;
   exceptions: Record<string, { cancelled?: boolean; date?: string; time?: string; minutes?: number }>;
@@ -41,7 +41,7 @@ const freshChapters = (): Chapter[] =>
 export const initialState = (): State => ({
   chapters: freshChapters(), tasks: [], mocks: [], classes: [], theme: "dark", targetHours: 6,
   dayStartMinutes: 0, examDate: "2027-01-15", focusLog: [],
-  profile: { name: "", targetScore: "", studentClass: "", attempt: "" },
+  profile: { name: "", targetScore: "", studentClass: "", attempt: "", photoDataUrl: "" },
   onboardingComplete: false, weekStartsOn: "monday", pomodoroMinutes: 25, security: { passkeysEnabled: false },
 });
 
@@ -66,6 +66,7 @@ function normalise(raw: unknown): State {
       targetScore: typeof x.profile?.targetScore === "string" ? x.profile.targetScore.slice(0, 40) : "",
       studentClass: typeof x.profile?.studentClass === "string" ? x.profile.studentClass.slice(0, 40) : "",
       attempt: typeof x.profile?.attempt === "string" ? x.profile.attempt.slice(0, 40) : "",
+      photoDataUrl: typeof x.profile?.photoDataUrl === "string" && x.profile.photoDataUrl.startsWith("data:image/jpeg;base64,") && x.profile.photoDataUrl.length <= 180_000 ? x.profile.photoDataUrl : "",
     },
     examDate: typeof x.examDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.examDate) ? x.examDate : base.examDate,
     onboardingComplete: x.onboardingComplete === true,
