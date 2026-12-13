@@ -21,6 +21,10 @@ type AccountMeta = {
 };
 type AuthGateProps = { children: (props: { user: User; accountMeta: AccountMeta; notice: string; signOut: () => Promise<void> }) => ReactNode };
 const GRACE_PERIOD = 30 * 24 * 60 * 60 * 1000;
+// Local demo OTP only. Production builds keep using Firebase Phone Auth.
+const DEMO_PHONE_OTP_ENABLED = process.env.NODE_ENV !== "production";
+const DEMO_PHONE_OTP = "010101";
+const demoPhoneVerifiedKey = (uid: string) => `commandjee.demo-phone-verified.${uid}`;
 const PASSWORD_REQUIREMENTS = [
   { label: "At least 8 characters", test: (value: string) => value.length >= 8 },
   { label: "One uppercase letter (A–Z)", test: (value: string) => /[A-Z]/.test(value) },
@@ -43,6 +47,8 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [phoneToVerify, setPhoneToVerify] = useState("");
   const [phoneCode, setPhoneCode] = useState("");
   const [phoneCodeSent, setPhoneCodeSent] = useState(false);
+  const [demoPhoneVerified, setDemoPhoneVerified] = useState(false);
+  const [demoCaptchaPassed, setDemoCaptchaPassed] = useState(false);
   const [deletionPassword, setDeletionPassword] = useState("");
   const [deletionEmail, setDeletionEmail] = useState("");
   const [deletionPhrase, setDeletionPhrase] = useState("");
@@ -86,14 +92,18 @@ export default function AuthGate({ children }: AuthGateProps) {
           setAccountMeta({});
           setPhoneCodeSent(false);
           setPhoneCode("");
+          setDemoPhoneVerified(false);
+          setDemoCaptchaPassed(false);
           setChecking(false);
           return;
         }
+        setDemoPhoneVerified(DEMO_PHONE_OTP_ENABLED && window.localStorage.getItem(demoPhoneVerifiedKey(next.uid)) === "true");
+        setDemoCaptchaPassed(false);
         try {
-          if (!next.emailVerified) {
-            await reload(next);
-            await next.getIdToken(true);
-          }
+          if (!next.emailVerified) await reload(next);
+          // Firestore rules use the email_verified token claim. Refresh it even
+          // when the local User object already reports the email as verified.
+          await next.getIdToken(true);
           if (!next.emailVerified) {
             setAccountMeta({});
             setChecking(false);
@@ -215,6 +225,15 @@ export default function AuthGate({ children }: AuthGateProps) {
     try {
       recaptcha.current?.clear();
       recaptcha.current = new RecaptchaVerifier(auth, "phone-recaptcha", { size: "normal" });
+      if (DEMO_PHONE_OTP_ENABLED) {
+        await recaptcha.current.verify();
+        setPhoneToVerify(phone);
+        setPhoneCode(DEMO_PHONE_OTP);
+        setDemoCaptchaPassed(true);
+        setPhoneCodeSent(true);
+        setNotice("Demo mode: no SMS was sent. Enter the test code 010101.");
+        return;
+      }
       const confirmation = await linkWithPhoneNumber(user, phone, recaptcha.current);
       setPhoneToVerify(phone);
       setPhoneCodeSent(true);
@@ -234,6 +253,25 @@ export default function AuthGate({ children }: AuthGateProps) {
   const phoneConfirmation = useRef<import("firebase/auth").ConfirmationResult | null>(null);
   const confirmPhoneCode = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (DEMO_PHONE_OTP_ENABLED) {
+      if (!demoCaptchaPassed) {
+        setError("Complete the CAPTCHA before entering the demo code.");
+        return;
+      }
+      if (phoneCode.trim() !== DEMO_PHONE_OTP) {
+        setError("That demo code is incorrect. Enter 010101.");
+        return;
+      }
+      window.localStorage.setItem(demoPhoneVerifiedKey(user.uid), "true");
+      setDemoPhoneVerified(true);
+      setPhoneCodeSent(false);
+      setPhoneCode("");
+      setDemoCaptchaPassed(false);
+      recaptcha.current?.clear();
+      recaptcha.current = null;
+      setNotice("");
+      return;
+    }
     if (!user || !phoneConfirmation.current) {
       setError("Your verification session has expired. Request a new code.");
       setPhoneCodeSent(false);
@@ -322,23 +360,23 @@ export default function AuthGate({ children }: AuthGateProps) {
       <AuthMessage error={error} notice={notice} />
     </AuthShell>
   );
-  if (user && !user.phoneNumber) return (
+  if (user && !user.phoneNumber && !demoPhoneVerified) return (
     <AuthShell>
       <h1>Verify your phone number</h1>
-      <p className="muted">Email verified. Phone verification is also required before setup can continue. SMS may incur charges from Firebase or your carrier.</p>
+      <p className="muted">Email verified. Phone verification is also required before setup can continue.{DEMO_PHONE_OTP_ENABLED ? " Demo mode uses a local test code; no SMS is sent." : " SMS may incur charges from Firebase or your carrier."}</p>
       {!phoneCodeSent ? (
         <form className="auth-form" onSubmit={(event) => void sendPhoneCode(event)}>
           <PhoneNumberInput id="signup-phone-verify" value={phoneToVerify} onChange={setPhoneToVerify} required />
           <div id="phone-recaptcha" />
-          <button className="btn primary block" disabled={working || !phoneToVerify.trim()}>{working ? "Sending code…" : "Send verification code"}</button>
+          <button className="btn primary block" disabled={working || !phoneToVerify.trim()}>{working ? (DEMO_PHONE_OTP_ENABLED ? "Checking CAPTCHA…" : "Sending code…") : (DEMO_PHONE_OTP_ENABLED ? "Continue to demo code" : "Send verification code")}</button>
         </form>
       ) : (
         <form className="auth-form" onSubmit={(event) => void confirmPhoneCode(event)}>
-          <p className="muted">Enter the SMS code sent to <b>{phoneToVerify}</b>.</p>
+          <p className="muted">{DEMO_PHONE_OTP_ENABLED ? <>Enter the demo code for <b>{phoneToVerify}</b>. Use <code>010101</code>.</> : <>Enter the SMS code sent to <b>{phoneToVerify}</b>.</>}</p>
           <label className="label" htmlFor="phone-code">Verification code</label>
           <input id="phone-code" className="field" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={phoneCode} onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
           <button className="btn primary block" disabled={working || phoneCode.length < 6}>{working ? "Verifying…" : "Verify phone number"}</button>
-          <button type="button" className="text-btn" disabled={working} onClick={() => { phoneConfirmation.current = null; recaptcha.current?.clear(); recaptcha.current = null; setPhoneCodeSent(false); setPhoneCode(""); setError(""); }}>Use a different number or resend code</button>
+          <button type="button" className="text-btn" disabled={working} onClick={() => { phoneConfirmation.current = null; recaptcha.current?.clear(); recaptcha.current = null; setPhoneCodeSent(false); setPhoneCode(""); setDemoCaptchaPassed(false); setError(""); }}>Use a different number or resend code</button>
         </form>
       )}
       <AuthMessage error={error} notice={notice} />

@@ -5,6 +5,7 @@ import { CardHead, EmptyState, Progress, Segmented } from "../ui";
 import { KIND_COLOR, KIND_LABEL, SUBJECT_SHORT } from "../../lib/constants";
 import { addDays, endTime, fmtDate, fmtMinutes, logicalDateAt, tasksByLogicalDay } from "../../lib/date";
 import { useNow } from "../Now";
+import { StudyTargetSlider } from "../StudyPreferenceSliders";
 import type { Store, Task } from "../../lib/store";
 
 type View = "upcoming" | "past" | "all";
@@ -28,9 +29,10 @@ export default function Planner({ store, addBlock, onDelete }: { store: Store; a
       <div className="toolbar">
         <Segmented label="Show" value={view} onChange={setView} options={[
           { value: "upcoming", label: `Upcoming (${upcomingCount})` }, { value: "past", label: `Past (${pastCount})` }, { value: "all", label: "All" }]} />
-        <label className="inline-field grow-end">Daily target
-          <input className="field narrow" type="number" min={1} max={16} value={targetHours} onChange={(e) => store.setTargetHours(Math.max(1, Math.min(16, +e.target.value || 1)))} /> hours
-        </label>
+        <div className="planner-target-setting grow-end">
+          <label className="label" htmlFor="planner-target">Daily target</label>
+          <StudyTargetSlider id="planner-target" value={targetHours} onChange={store.setTargetHours} compact />
+        </div>
       </div>
 
       {dates.length === 0 && <EmptyState title={view === "past" ? "No past blocks" : "No upcoming blocks"}>Add a study block to start planning your days.</EmptyState>}

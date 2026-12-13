@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Plus, Trash2 } from "lucide-react";
-import { CardHead, ConfirmDialog } from "./ui";
+import { CardHead, ConfirmDialog, SyncNotice } from "./ui";
 import { fmtMinutes } from "../lib/date";
+import { DayStartSlider, StudyTargetSlider } from "./StudyPreferenceSliders";
 import ProfilePhotoEditor from "./ProfilePhotoEditor";
 import PhoneNumberInput from "./PhoneNumberInput";
 import type { Store, StudyClass } from "../lib/store";
@@ -34,6 +35,7 @@ export default function Onboarding({ store, uid }: { store: Store; uid: string }
     <main className="auth-shell onboarding-shell">
       <section className="auth-card onboarding-card">
         <div className="brand auth-brand"><img className="logo-img" src="/logo-128.png" alt="" /><span>Command<b>JEE</b></span></div>
+        {store.syncError && <SyncNotice message={store.syncError} />}
         <div className="onboarding-progress">
           <div className="between"><span className="eyebrow">Set up your workspace</span><span className="muted small">Step {step + 1} of {STEPS.length}</span></div>
           <div className="onboarding-steps" aria-label="Onboarding progress">{STEPS.map((label, index) => <span key={label} className={index <= step ? "on" : ""} title={label} />)}</div>
@@ -77,13 +79,13 @@ export default function Onboarding({ store, uid }: { store: Store; uid: string }
         </section>}
         {step === 2 && <section className="stack">
           <CardHead title="Study preferences" sub="You can change these settings any time." />
-          <label className="label" htmlFor="ob-target">Daily study target (hours)</label>
-          <input id="ob-target" className="field narrow" type="number" min={1} max={16} value={state.targetHours} onChange={(e) => store.setTargetHours(Math.max(1, Math.min(16, +e.target.value || 1)))} />
+          <div>
+            <label className="label" htmlFor="ob-target">Daily study target</label>
+            <StudyTargetSlider id="ob-target" value={state.targetHours} onChange={store.setTargetHours} />
+          </div>
           <div className="range-setting">
-            <label className="label" htmlFor="ob-day-start">Your day starts at <b>{String(Math.floor(state.dayStartMinutes / 60)).padStart(2, "0")}:{String(state.dayStartMinutes % 60).padStart(2, "0")}</b></label>
-            <input id="ob-day-start" type="range" min={0} max={480} step={30} value={state.dayStartMinutes} onChange={(e) => store.setDayStartMinutes(+e.target.value)} />
-            <div className="between muted small"><span>00:00</span><span>08:00</span></div>
-            <p className="muted small">Blocks crossing this boundary are split between the two study days.</p>
+            <DayStartSlider id="ob-day-start" value={state.dayStartMinutes} onChange={store.setDayStartMinutes} />
+            <p className="muted small">Helpful to consider late night sessions in the current day, and start fresh in the morning.</p>
           </div>
           <label className="label" htmlFor="ob-score">Target score / percentile <span className="muted">(optional)</span></label>
           <input id="ob-score" className="field" placeholder="e.g. 99 percentile" maxLength={40} value={state.profile.targetScore} onChange={(e) => store.setProfile({ targetScore: e.target.value })} />

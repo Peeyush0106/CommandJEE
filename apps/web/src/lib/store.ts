@@ -58,7 +58,7 @@ function normalise(raw: unknown): State {
     mocks: Array.isArray(x.mocks) ? x.mocks : [],
     classes: Array.isArray(x.classes) ? x.classes : [],
     theme: x.theme === "light" ? "light" : "dark",
-    targetHours: typeof x.targetHours === "number" && x.targetHours > 0 ? Math.min(16, x.targetHours) : base.targetHours,
+    targetHours: typeof x.targetHours === "number" && x.targetHours > 0 ? Math.max(1, Math.min(20, Math.round(x.targetHours))) : base.targetHours,
     dayStartMinutes: typeof x.dayStartMinutes === "number" ? Math.max(0, Math.min(480, Math.round(x.dayStartMinutes / 30) * 30)) : 0,
     focusLog: Array.isArray(x.focusLog) ? x.focusLog : [],
     profile: {
@@ -79,20 +79,40 @@ function normalise(raw: unknown): State {
   };
 }
 
+function cloudSyncError(error: unknown, action: "read" | "create" | "save") {
+  const code = error && typeof error === "object" && "code" in error ? error.code : "";
+  if (code === "permission-denied") {
+    if (action === "create") {
+      return "The published Firestore rules may reject a new profile's blank photo path. Publish the updated firestore.rules from this project, then reload the app.";
+    }
+    const operation = action === "read" ? "read this workspace" : "save this workspace";
+    return `Firestore security rules denied the request to ${operation}. Verify this account's email, then confirm the current firestore.rules are published to the configured Firebase project and allow this workspace data.`;
+  }
+  const message = error instanceof Error ? error.message : "Please check your connection and Firebase setup.";
+  if (action === "read") return `Could not read your cloud workspace: ${message}`;
+  if (action === "create") return `Could not create your cloud workspace: ${message}`;
+  return `Could not save your cloud workspace: ${message}`;
+}
+
 export function useStore(uid: string) {
   const [state, setState] = useState<State>(initialState);
   const [ready, setReady] = useState(false);
   const [saveError, setSaveError] = useState(false);
-  const [syncError, setSyncError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [writeError, setWriteError] = useState("");
+  const syncError = readError || writeError;
   const lastRemoteState = useRef("");
 
   useEffect(() => {
     if (!db) {
-      setSyncError("Firebase is not configured. Add the NEXT_PUBLIC_FIREBASE_* values from .env.example.");
+      setReadError("Firebase is not configured. Add the NEXT_PUBLIC_FIREBASE_* values from .env.example.");
       return;
     }
     setReady(false);
     setState(initialState());
+    setReadError("");
+    setWriteError("");
+    setSaveError(false);
     lastRemoteState.current = "";
     const ref = doc(db, "users", uid, "workspace", "state");
     const unsubscribe = onSnapshot(ref, (snapshot) => {
@@ -103,25 +123,29 @@ export function useStore(uid: string) {
         setState((current) => JSON.stringify(current) === serialized ? current : remote);
       } else {
         const fresh = initialState();
-        lastRemoteState.current = JSON.stringify(fresh);
+        const serialized = JSON.stringify(fresh);
+        lastRemoteState.current = serialized;
         setState(fresh);
-        void setDoc(ref, { state: fresh }).catch((error: unknown) => {
+        void setDoc(ref, { state: fresh }).then(() => {
+          setWriteError("");
+          setSaveError(false);
+        }).catch((error: unknown) => {
           lastRemoteState.current = "";
           setSaveError(true);
-          setSyncError(error instanceof Error ? error.message : "Could not create your cloud workspace.");
+          setWriteError(cloudSyncError(error, "create"));
         });
       }
-      setSyncError("");
+      setReadError("");
       setReady(true);
     }, (error) => {
-      setSyncError(error.message);
+      setReadError(cloudSyncError(error, "read"));
       setReady(true);
     });
     return unsubscribe;
   }, [uid]);
 
   useEffect(() => {
-    if (!ready || !db || syncError) return;
+    if (!ready || !db || readError) return;
     const serialized = JSON.stringify(state);
     if (serialized === lastRemoteState.current) return;
     const ref = doc(db, "users", uid, "workspace", "state");
@@ -129,13 +153,14 @@ export function useStore(uid: string) {
       void setDoc(ref, { state }).then(() => {
         lastRemoteState.current = serialized;
         setSaveError(false);
+        setWriteError("");
       }).catch((error: unknown) => {
         setSaveError(true);
-        setSyncError(error instanceof Error ? error.message : "Could not save your cloud workspace.");
+        setWriteError(cloudSyncError(error, "save"));
       });
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [state, ready, syncError, uid]);
+  }, [state, ready, readError, uid]);
 
   const patchChapter = useCallback((id: string, patch: Partial<Chapter>) =>
     setState((s) => ({ ...s, chapters: s.chapters.map((c) => (c.id === id ? { ...c, ...patch } : c)) })), []);
@@ -163,7 +188,7 @@ export function useStore(uid: string) {
   const restoreMock = useCallback((m: Mock) => setState((s) => (s.mocks.some((x) => x.id === m.id) ? s : { ...s, mocks: [...s.mocks, m] })), []);
   const setTheme = useCallback((theme: State["theme"]) => setState((s) => ({ ...s, theme })), []);
   const setExamDate = useCallback((examDate: string) => setState((s) => ({ ...s, examDate })), []);
-  const setTargetHours = useCallback((targetHours: number) => setState((s) => ({ ...s, targetHours })), []);
+  const setTargetHours = useCallback((targetHours: number) => setState((s) => ({ ...s, targetHours: Math.max(1, Math.min(20, Math.round(targetHours))) })), []);
   const setDayStartMinutes = useCallback((dayStartMinutes: number) => setState((s) => ({ ...s, dayStartMinutes: Math.max(0, Math.min(480, Math.round(dayStartMinutes / 30) * 30)) })), []);
   const addFocus = useCallback((e: FocusEntry) => setState((s) => ({ ...s, focusLog: [...s.focusLog, e] })), []);
   const setProfile = useCallback((p: Partial<Profile>) => setState((s) => ({ ...s, profile: { ...s.profile, ...p } })), []);

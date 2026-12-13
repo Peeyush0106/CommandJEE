@@ -11,6 +11,7 @@ import type { State } from "../lib/store";
 
 type AccountMeta = { deletionRequestedAt?: number; exportRequestedAt?: number; exportAvailableAt?: number; exportLastAt?: number; exportDownloadedAt?: number };
 const DAY = 24 * 60 * 60 * 1000;
+const DEMO_PHONE_OTP_ENABLED = process.env.NODE_ENV !== "production";
 
 export default function AccountSecurity({ user, state, meta, signOut }: { user: User; state: State; meta: AccountMeta; signOut: () => Promise<void> }) {
   const [action, setAction] = useState<"export" | "delete" | "download" | null>(null);
@@ -109,8 +110,8 @@ export default function AccountSecurity({ user, state, meta, signOut }: { user: 
         <button className="btn sm" disabled={busy || googleLinked} onClick={() => void linkGoogle()}><Link2 size={14} />{googleLinked ? "Connected" : "Connect Google"}</button>
       </div>
       <div className="account-row">
-        <div className="account-method"><b>Phone number</b><small>{user.phoneNumber ? `Verified phone: ${user.phoneNumber}` : "A verified phone number is required to use your workspace."}</small></div>
-        <span className={`badge ${user.phoneNumber ? "success" : ""}`}>{user.phoneNumber ? "Verified" : "Required"}</span>
+        <div className="account-method"><b>Phone number</b><small>{user.phoneNumber ? `Verified phone: ${user.phoneNumber}` : DEMO_PHONE_OTP_ENABLED ? "Local demo verification · no SMS sent" : "A verified phone number is required to use your workspace."}</small></div>
+        <span className={`badge ${user.phoneNumber ? "success" : ""}`}>{user.phoneNumber ? "Verified" : DEMO_PHONE_OTP_ENABLED ? "Demo mode" : "Required"}</span>
       </div>
       <div className="account-actions">
         {exportReady

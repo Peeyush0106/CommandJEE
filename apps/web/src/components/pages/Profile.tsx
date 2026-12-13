@@ -7,6 +7,7 @@ import { fmtDate, fmtMinutes, logicalDateAt } from "../../lib/date";
 import { streak } from "../../lib/stats";
 import ProfilePhotoEditor from "../ProfilePhotoEditor";
 import PhoneNumberInput from "../PhoneNumberInput";
+import { StudyTargetSlider } from "../StudyPreferenceSliders";
 import type { Store } from "../../lib/store";
 
 export const initials = (name: string) => (name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "A");
@@ -66,8 +67,8 @@ export default function Profile({ store, uid, go }: { store: Store; uid: string;
           <CardHead title="Preferences" sub="Quick access — more in Settings" />
           <label className="label">Theme</label>
           <Segmented label="Theme" value={state.theme} onChange={store.setTheme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }]} />
-          <label className="label" style={{ marginTop: 16 }} htmlFor="p-target">Daily study target (hours)</label>
-          <input id="p-target" className="field narrow" type="number" min={1} max={16} value={state.targetHours} onChange={(e) => store.setTargetHours(Math.max(1, Math.min(16, +e.target.value || 1)))} />
+          <label className="label" style={{ marginTop: 16 }} htmlFor="p-target">Daily study target</label>
+          <StudyTargetSlider id="p-target" value={state.targetHours} onChange={store.setTargetHours} />
           <p style={{ marginTop: 16 }}><button className="text-btn" onClick={() => go("settings")}>Open all settings</button></p>
         </section>
       </div>

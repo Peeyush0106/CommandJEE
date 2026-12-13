@@ -2,10 +2,11 @@
 import { Moon, Sun } from "lucide-react";
 import type { User } from "firebase/auth";
 import { CardHead, Segmented } from "../ui";
-import { fmtDate, fromMinutes } from "../../lib/date";
+import { fmtDate } from "../../lib/date";
 import type { Store } from "../../lib/store";
 import AccountSecurity from "../AccountSecurity";
 import ClassManager from "../ClassManager";
+import { DayStartSlider, StudyTargetSlider } from "../StudyPreferenceSliders";
 
 type AccountMeta = { deletionRequestedAt?: number; exportRequestedAt?: number; exportAvailableAt?: number; exportLastAt?: number; exportDownloadedAt?: number };
 
@@ -30,16 +31,13 @@ export default function Settings({ store, user, accountMeta, signOut }: { store:
 
         <section className="card">
           <CardHead title="Day boundary" sub="A study day can start any half-hour from midnight to 08:00." />
-          <label className="label" htmlFor="day-start">Day starts at <b>{fromMinutes(state.dayStartMinutes)}</b></label>
-          <input id="day-start" type="range" min={0} max={480} step={30} value={state.dayStartMinutes} onChange={(e) => store.setDayStartMinutes(+e.target.value)} />
-          <div className="between muted small"><span>00:00</span><span>08:00</span></div>
-          <p className="muted small" style={{ marginTop: 10 }}>Changing this re-slices historical block time across study days. Blocks crossing the boundary count their minutes in each day.</p>
+          <DayStartSlider id="day-start" value={state.dayStartMinutes} onChange={store.setDayStartMinutes} />
+          <p className="muted small day-start-help">Helpful to consider late night sessions in the current day, and start fresh in the morning.</p>
         </section>
 
         <section className="card">
           <CardHead title="Daily study target" sub="Used by planner and progress charts" />
-          <label className="label" htmlFor="target-h">Hours per day</label>
-          <input id="target-h" className="field narrow" type="number" min={1} max={16} value={state.targetHours} onChange={(e) => store.setTargetHours(Math.max(1, Math.min(16, +e.target.value || 1)))} />
+          <StudyTargetSlider id="target-h" value={state.targetHours} onChange={store.setTargetHours} />
         </section>
 
         <section className="card">

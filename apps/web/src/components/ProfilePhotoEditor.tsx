@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
-import { ImagePlus, Pencil, Trash2 } from "lucide-react";
-import { deleteObject, getBytes, ref, uploadBytes } from "firebase/storage";
+import { ImagePlus, Trash2 } from "lucide-react";
+import { deleteObject, ref, uploadBytes } from "firebase/storage";
 import { storage } from "../lib/firebase";
 import { friendlyFirebaseError } from "../lib/firebaseErrors";
 import { ConfirmDialog, Modal } from "./ui";
@@ -18,6 +18,7 @@ type Props = {
 type Offset = { x: number; y: number };
 const VIEW_SIZE = 220;
 const OUTPUT_SIZE = 512;
+const MAX_PREVIEW_LENGTH = 180_000;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const MAX_ZOOM = 3;
 
@@ -31,22 +32,33 @@ function readImage(url: string): Promise<HTMLImageElement> {
 }
 
 function cropImage(image: HTMLImageElement, zoom: number, offset: Offset): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = OUTPUT_SIZE;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Image editing isn't available in this browser.");
-  const scale = Math.max(OUTPUT_SIZE / image.naturalWidth, OUTPUT_SIZE / image.naturalHeight) * zoom;
-  const outputOffset = OUTPUT_SIZE / VIEW_SIZE;
-  const width = image.naturalWidth * scale;
-  const height = image.naturalHeight * scale;
-  context.drawImage(
-    image,
-    (OUTPUT_SIZE - width) / 2 + offset.x * outputOffset,
-    (OUTPUT_SIZE - height) / 2 + offset.y * outputOffset,
-    width,
-    height,
-  );
-  return canvas.toDataURL("image/jpeg", 0.78);
+  let size = OUTPUT_SIZE;
+  let quality = 0.78;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Image editing isn't available in this browser.");
+    const scale = Math.max(size / image.naturalWidth, size / image.naturalHeight) * zoom;
+    const outputOffset = size / VIEW_SIZE;
+    const width = image.naturalWidth * scale;
+    const height = image.naturalHeight * scale;
+    context.drawImage(
+      image,
+      (size - width) / 2 + offset.x * outputOffset,
+      (size - height) / 2 + offset.y * outputOffset,
+      width,
+      height,
+    );
+    const preview = canvas.toDataURL("image/jpeg", quality);
+    if (preview.length <= MAX_PREVIEW_LENGTH) return preview;
+    if (quality > 0.43) quality = Math.max(0.42, quality - 0.12);
+    else if (size > 160) {
+      size = Math.max(160, Math.round(size * 0.75));
+      quality = 0.72;
+    } else break;
+  }
+  throw new Error("This image is too detailed to save as a profile picture. Try a smaller picture.");
 }
 
 export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStoragePath, size = "lg", onSave }: Props) {
@@ -57,7 +69,6 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
   const [sourceUrl, setSourceUrl] = useState("");
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState<Offset>({ x: 0, y: 0 });
-  const [loadingOriginal, setLoadingOriginal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmReplace, setConfirmReplace] = useState(false);
@@ -99,23 +110,6 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
       URL.revokeObjectURL(url);
       setError(reason instanceof Error ? reason.message : "The selected image could not be opened.");
     }
-  };
-
-  const editOriginal = async () => {
-    if (!storage || !photoStoragePath) {
-      setError("The original image isn't available to edit. Choose the original file again to replace it.");
-      return;
-    }
-    setLoadingOriginal(true);
-    setError("");
-    try {
-      const imageRef = ref(storage, photoStoragePath);
-      const [bytes, metadata] = await Promise.all([getBytes(imageRef, MAX_FILE_SIZE), import("firebase/storage").then(({ getMetadata }) => getMetadata(imageRef))]);
-      const type = metadata.contentType || "image/jpeg";
-      await openFile(new File([new Blob([bytes], { type })], "profile-picture", { type }));
-    } catch (reason) {
-      setError(friendlyFirebaseError(reason, "We couldn't load the saved original image. Check your connection and try again."));
-    } finally { setLoadingOriginal(false); }
   };
 
   const save = async () => {
@@ -188,10 +182,9 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
           event.target.value = "";
         }} />
         <button className="btn sm" type="button" onClick={() => inputRef.current?.click()}><ImagePlus size={14} />{photoDataUrl ? "Change picture" : "Choose picture"}</button>
-        {photoStoragePath && <button className="btn sm" type="button" disabled={loadingOriginal} onClick={() => void editOriginal()}><Pencil size={14} />{loadingOriginal ? "Loading original…" : "Edit crop"}</button>}
         {photoDataUrl && <button className="btn sm danger" type="button" onClick={() => setConfirmRemove(true)}><Trash2 size={14} />Remove</button>}
       </div>
-      <p className="muted small">Choose and crop a picture. The original is saved privately so you can edit the crop later.</p>
+      <p className="muted small">Choose and crop a picture. The original is stored privately with your account.</p>
       {error && <p className="auth-message error" role="alert">{error}</p>}
 
       {image && <Modal title="Crop profile picture" size="sm" onClose={clearEditor} footer={<>
@@ -220,7 +213,6 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
           setZoom(nextZoom);
           setOffset((current) => clampOffset(current, nextZoom));
         }} />
-        <p className="muted small">The full original image is saved privately. You can reopen this editor to change the crop later.</p>
       </Modal>}
       {confirmReplace && <ConfirmDialog title="Replace profile picture?" message="Save this new crop and replace the current original image?" confirmLabel="Replace picture" danger onClose={() => setConfirmReplace(false)} onConfirm={() => void save()} />}
       {confirmRemove && <ConfirmDialog title="Remove profile picture?" message="Remove the current picture and its saved original from your account?" confirmLabel="Remove picture" danger onClose={() => setConfirmRemove(false)} onConfirm={() => void remove()} />}

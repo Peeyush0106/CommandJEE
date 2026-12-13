@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, CalendarClock, CalendarDays, CalendarPlus, ChartNoAxesCombined, CheckCircle2, Ellipsis, LayoutDashboard, ListTodo, RefreshCw, Settings as SettingsIcon, Sparkles, Timer, User as UserIcon, X } from "lucide-react";
 import type { Subject } from "@commandjee/shared";
-import { ConfirmDialog, Modal, ToastContext, type ToastInput } from "./ui";
+import { ConfirmDialog, Modal, SyncNotice, ToastContext, type ToastInput } from "./ui";
 import EventWizard from "./EventWizard";
 import { CountdownChip, NowProvider, SidebarClock } from "./Now";
 import { PomodoroProvider, PomodoroScreen, usePomodoro } from "./Pomodoro";
@@ -173,7 +173,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
 
           <main key={route.page} className="page">
             {notice && <div className="account-notice" role="status">{notice}</div>}
-            {store.syncError && <div className="warn" role="alert"><b>Cloud sync needs attention.</b> {store.syncError}</div>}
+            {store.syncError && <SyncNotice message={store.syncError} />}
             {accountMeta.deletionRequestedAt && <div className="account-notice warning" role="status">Account deletion is scheduled. Sign out and sign back in within 30 days to automatically restore your account. <button className="text-btn" onClick={() => void signOut()}>Sign out</button></div>}
             {route.page === "dashboard" && <Dashboard store={store} go={go} addBlock={() => addBlock()} onDelete={deleteTask} />}
             {route.page === "today" && <Today store={store} go={go} addBlock={() => addBlock()} onDelete={deleteTask} />}

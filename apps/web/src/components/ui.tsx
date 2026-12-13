@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
 import type { Priority } from "@commandjee/shared";
 
 /* ───────── Toasts ───────── */
@@ -75,6 +75,18 @@ export function EmptyState({ icon, title, children }: { icon?: ReactNode; title:
       {icon && <div className="empty-icon">{icon}</div>}
       <b>{title}</b>
       {children && <p>{children}</p>}
+    </div>
+  );
+}
+
+export function SyncNotice({ message }: { message: string }) {
+  return (
+    <div className="sync-notice" role="alert">
+      <AlertTriangle size={18} aria-hidden="true" />
+      <div>
+        <b>Cloud sync is blocked</b>
+        <p>{message}</p>
+      </div>
     </div>
   );
 }
