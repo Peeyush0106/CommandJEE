@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, type Firestore } from "firebase/firestore";
+import { getStorage } from "firebase/storage";
 
 const config = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -14,6 +15,7 @@ const config = {
 export const firebaseReady = Boolean(config.apiKey && config.projectId && config.appId);
 const app = firebaseReady ? (getApps().length ? getApps()[0] : initializeApp(config)) : null;
 export const auth = app ? getAuth(app) : null;
+export const storage = app ? getStorage(app) : null;
 const globalCache = globalThis as typeof globalThis & { __commandJeeFirestore?: Firestore };
 export const db = app
   ? typeof window !== "undefined"

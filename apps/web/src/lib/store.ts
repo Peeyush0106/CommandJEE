@@ -13,7 +13,7 @@ export type Task = {
 };
 export type Mock = { id: string; name: string; date: string; p: number; c: number; m: number; notes: string };
 export type FocusEntry = { id: string; date: string; minutes: number; taskId?: string; at: number };
-export type Profile = { name: string; targetScore: string; studentClass: string; attempt: string; photoDataUrl: string };
+export type Profile = { name: string; targetScore: string; studentClass: string; attempt: string; photoDataUrl: string; photoStoragePath: string; secondaryEmail: string; secondaryPhone: string };
 export type StudyClass = {
   id: string; title: string; subject: string; weekdays: number[]; time: string; minutes: number;
   exceptions: Record<string, { cancelled?: boolean; date?: string; time?: string; minutes?: number }>;
@@ -41,7 +41,7 @@ const freshChapters = (): Chapter[] =>
 export const initialState = (): State => ({
   chapters: freshChapters(), tasks: [], mocks: [], classes: [], theme: "dark", targetHours: 6,
   dayStartMinutes: 0, examDate: "2027-01-15", focusLog: [],
-  profile: { name: "", targetScore: "", studentClass: "", attempt: "", photoDataUrl: "" },
+  profile: { name: "", targetScore: "", studentClass: "", attempt: "", photoDataUrl: "", photoStoragePath: "", secondaryEmail: "", secondaryPhone: "" },
   onboardingComplete: false, weekStartsOn: "monday", pomodoroMinutes: 25, security: { passkeysEnabled: false },
 });
 
@@ -67,6 +67,9 @@ function normalise(raw: unknown): State {
       studentClass: typeof x.profile?.studentClass === "string" ? x.profile.studentClass.slice(0, 40) : "",
       attempt: typeof x.profile?.attempt === "string" ? x.profile.attempt.slice(0, 40) : "",
       photoDataUrl: typeof x.profile?.photoDataUrl === "string" && x.profile.photoDataUrl.startsWith("data:image/jpeg;base64,") && x.profile.photoDataUrl.length <= 180_000 ? x.profile.photoDataUrl : "",
+      photoStoragePath: typeof x.profile?.photoStoragePath === "string" && x.profile.photoStoragePath.startsWith(`users/`) && x.profile.photoStoragePath.length <= 200 ? x.profile.photoStoragePath : "",
+      secondaryEmail: typeof x.profile?.secondaryEmail === "string" ? x.profile.secondaryEmail.slice(0, 254) : "",
+      secondaryPhone: typeof x.profile?.secondaryPhone === "string" ? x.profile.secondaryPhone.slice(0, 20) : "",
     },
     examDate: typeof x.examDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.examDate) ? x.examDate : base.examDate,
     onboardingComplete: x.onboardingComplete === true,

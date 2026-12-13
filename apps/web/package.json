@@ -10,6 +10,8 @@
   "dependencies": {
     "@commandjee/shared": "*",
     "firebase": "^12.0.0",
+    "flag-icons": "^7.6.0",
+    "libphonenumber-js": "^1.13.16",
     "lucide-react": "^0.468.0",
     "next": "^15.3.0",
     "react": "^19.0.0",

@@ -4,6 +4,7 @@ import { EmailAuthProvider, GoogleAuthProvider, linkWithPopup, reauthenticateWit
 import { doc, setDoc } from "firebase/firestore";
 import { Download, Link2, LogOut, ShieldAlert, Trash2 } from "lucide-react";
 import { db } from "../lib/firebase";
+import { friendlyFirebaseError } from "../lib/firebaseErrors";
 import { exportBackup } from "../lib/backup";
 import { CardHead } from "./ui";
 import type { State } from "../lib/store";
@@ -38,7 +39,7 @@ export default function AccountSecurity({ user, state, meta, signOut }: { user: 
       await linkWithPopup(user, new GoogleAuthProvider());
       setMessage("Google is now linked to this email/password account.");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not link Google.");
+      setError(friendlyFirebaseError(reason, "We couldn't connect Google. Try again."));
     } finally { setBusy(false); }
   };
 
@@ -92,7 +93,7 @@ export default function AccountSecurity({ user, state, meta, signOut }: { user: 
       setPassword("");
       setPhrase("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not confirm this account action.");
+      setError(friendlyFirebaseError(reason, "We couldn't complete this account action. Check your details and try again."));
     } finally { setBusy(false); }
   };
 
@@ -108,8 +109,8 @@ export default function AccountSecurity({ user, state, meta, signOut }: { user: 
         <button className="btn sm" disabled={busy || googleLinked} onClick={() => void linkGoogle()}><Link2 size={14} />{googleLinked ? "Connected" : "Connect Google"}</button>
       </div>
       <div className="account-row">
-        <div className="account-method"><b>Phone number</b><small>Phone sign-in may require Firebase billing/SMS charges; deferred while using free resources.</small></div>
-        <button className="btn sm" disabled title="Deferred to avoid unexpected SMS charges">Unavailable</button>
+        <div className="account-method"><b>Phone number</b><small>{user.phoneNumber ? `Verified phone: ${user.phoneNumber}` : "A verified phone number is required to use your workspace."}</small></div>
+        <span className={`badge ${user.phoneNumber ? "success" : ""}`}>{user.phoneNumber ? "Verified" : "Required"}</span>
       </div>
       <div className="account-actions">
         {exportReady

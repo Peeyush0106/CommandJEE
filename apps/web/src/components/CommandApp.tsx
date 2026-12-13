@@ -62,7 +62,7 @@ function Shell({ user, accountMeta, notice, signOut }: { user: User; accountMeta
     store.addFocus({ id: Math.random().toString(36).slice(2, 10), date: logicalDateAt(new Date(), store.state.dayStartMinutes), minutes, taskId: taskId ?? undefined, at: Date.now() });
   }, [store.addFocus, store.state.dayStartMinutes]);
   if (!store.ready) return <div className="splash" aria-busy="true"><img className="logo-img lg" src="/logo.png" alt="CommandJEE" /></div>;
-  if (!store.state.onboardingComplete) return <PomodoroProvider storageKey={`commandjee.pomodoro.v1.${user.uid}`} defaultFocusMinutes={store.state.pomodoroMinutes} onFocusComplete={onFocusComplete}><Onboarding store={store} /></PomodoroProvider>;
+  if (!store.state.onboardingComplete) return <PomodoroProvider storageKey={`commandjee.pomodoro.v1.${user.uid}`} defaultFocusMinutes={store.state.pomodoroMinutes} onFocusComplete={onFocusComplete}><Onboarding store={store} uid={user.uid} /></PomodoroProvider>;
   return <PomodoroProvider storageKey={`commandjee.pomodoro.v1.${user.uid}`} defaultFocusMinutes={store.state.pomodoroMinutes} onFocusComplete={onFocusComplete}><App store={store} user={user} accountMeta={accountMeta} notice={notice} signOut={signOut} /></PomodoroProvider>;
 }
 
@@ -184,7 +184,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
             {route.page === "mocks" && <Mocks key={route.param ?? ""} store={store} autoOpen={route.param === "new"} />}
             {route.page === "ai" && <AIManager store={store} />}
             {route.page === "settings" && <Settings store={store} user={user} accountMeta={accountMeta} signOut={signOut} />}
-            {route.page === "profile" && <Profile store={store} go={go} />}
+            {route.page === "profile" && <Profile store={store} uid={user.uid} go={go} />}
           </main>
         </div>
 

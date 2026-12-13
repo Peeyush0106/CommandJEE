@@ -1,19 +1,17 @@
 "use client";
-import { useState } from "react";
 import { Award, BookCheck, Clock3, Flame, Timer, Trophy } from "lucide-react";
-import { CardHead, ConfirmDialog, Segmented } from "../ui";
+import { CardHead, Segmented } from "../ui";
 import { useNow } from "../Now";
 import { COUNTED_KINDS } from "../../lib/constants";
 import { fmtDate, fmtMinutes, logicalDateAt } from "../../lib/date";
-import { readProfilePhoto } from "../../lib/profilePhoto";
 import { streak } from "../../lib/stats";
+import ProfilePhotoEditor from "../ProfilePhotoEditor";
+import PhoneNumberInput from "../PhoneNumberInput";
 import type { Store } from "../../lib/store";
 
 export const initials = (name: string) => (name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "A");
 
-export default function Profile({ store, go }: { store: Store; go: (p: string) => void }) {
-  const [photoError, setPhotoError] = useState("");
-  const [confirmPhotoRemoval, setConfirmPhotoRemoval] = useState(false);
+export default function Profile({ store, uid, go }: { store: Store; uid: string; go: (p: string) => void }) {
   const { state } = store;
   const now = useNow();
   const t0 = logicalDateAt(now, state.dayStartMinutes);
@@ -22,12 +20,6 @@ export default function Profile({ store, go }: { store: Store; go: (p: string) =
   const focusMin = state.focusLog.reduce((a, f) => a + f.minutes, 0);
   const best = state.mocks.length ? Math.max(...state.mocks.map((m) => m.p + m.c + m.m)) : null;
   const mastered = state.chapters.filter((c) => c.status === "mastery").length;
-  const setProfilePhoto = async (file?: File) => {
-    if (!file) return;
-    setPhotoError("");
-    try { store.setProfile({ photoDataUrl: await readProfilePhoto(file) }); }
-    catch (reason) { setPhotoError(reason instanceof Error ? reason.message : "Could not save this image."); }
-  };
   const stats = [
     { Icon: Clock3, label: "Total study time", value: fmtMinutes(studiedMin) },
     { Icon: Flame, label: "Current streak", value: `${streak(state, t0)} days` },
@@ -39,7 +31,7 @@ export default function Profile({ store, go }: { store: Store; go: (p: string) =
   return (
     <div className="stack">
       <section className="card profile-head">
-        <div className="avatar xl" aria-hidden>{state.profile.photoDataUrl ? <img src={state.profile.photoDataUrl} alt="" /> : initials(state.profile.name)}</div>
+        <ProfilePhotoEditor uid={uid} name={state.profile.name} photoDataUrl={state.profile.photoDataUrl} photoStoragePath={state.profile.photoStoragePath} size="xl" onSave={(photoDataUrl, photoStoragePath) => store.setProfile({ photoDataUrl, photoStoragePath })} />
         <div className="grow">
           <div className="eyebrow">Your profile</div>
           <h2>{state.profile.name}</h2>
@@ -58,14 +50,9 @@ export default function Profile({ store, go }: { store: Store; go: (p: string) =
         <section className="card">
           <CardHead title="About you" sub="Shown in the profile menu" />
           <div className="form-grid">
-            <div className="span">
-              <label className="label" htmlFor="p-photo">Profile picture</label>
-              <div className="profile-photo-picker">
-                <div className="avatar lg" aria-hidden>{state.profile.photoDataUrl ? <img src={state.profile.photoDataUrl} alt="" /> : initials(state.profile.name)}</div>
-                <input id="p-photo" className="field" type="file" accept="image/*" onChange={(e) => void setProfilePhoto(e.target.files?.[0])} />
-                {state.profile.photoDataUrl && <button className="btn sm danger" onClick={() => setConfirmPhotoRemoval(true)}>Remove picture</button>}
-              </div>
-              {photoError && <p className="auth-message error" role="alert">{photoError}</p>}
+            <div className="span"><CardHead title="Extra contact details" sub="Optional backup contact information. These details aren't verified or used to sign in." />
+              <label className="label" htmlFor="p-secondary-email">Secondary email</label><input id="p-secondary-email" className="field" type="email" value={state.profile.secondaryEmail} onChange={(e) => store.setProfile({ secondaryEmail: e.target.value })} />
+              <PhoneNumberInput id="p-secondary-phone" numberLabel="Secondary phone (optional)" value={state.profile.secondaryPhone} onChange={(secondaryPhone) => store.setProfile({ secondaryPhone })} />
             </div>
             <div className="span"><label className="label" htmlFor="p-name">Display name</label>
               <input id="p-name" className="field" value={state.profile.name} maxLength={40} onChange={(e) => store.setProfile({ name: e.target.value })} onBlur={(e) => { if (!e.target.value.trim()) store.setProfile({ name: "Aspirant" }); }} /></div>
@@ -85,7 +72,6 @@ export default function Profile({ store, go }: { store: Store; go: (p: string) =
         </section>
       </div>
       <p className="muted small">Your profile and progress are synced to your private Firebase account. Use Account &amp; settings to sign out or request an export.</p>
-      {confirmPhotoRemoval && <ConfirmDialog title="Remove profile picture?" message="Your profile will show your initials instead." confirmLabel="Remove picture" danger onClose={() => setConfirmPhotoRemoval(false)} onConfirm={() => store.setProfile({ photoDataUrl: "" })} />}
     </div>
   );
 }

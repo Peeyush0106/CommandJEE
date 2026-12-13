@@ -21,16 +21,20 @@ In Firebase Console:
 
 1. Enable Email/Password authentication. Email verification is required before the app unlocks.
 2. Enable Google only if users want to link it to an existing email/password account.
-3. Create the Firestore database and deploy the repository's `firestore.rules`.
-4. Add `localhost` and the eventual production domain to authorized domains.
-5. Configure Firebase App Check before opening the app to public traffic.
+3. In Authentication → Sign-in method (or Providers), enable the Phone provider. New and existing accounts must verify a phone number using an SMS code and a reCAPTCHA check. Add the app's domains under Authentication → Settings → Authorized domains. Firebase or the mobile carrier may charge for SMS; configure quotas and billing alerts before enabling this for real users.
+4. Create the Firestore database and deploy the repository's `firestore.rules`.
+5. Enable Firebase Storage and deploy the repository's `storage.rules` if users should upload profile pictures and re-crop them later. The cropped preview is stored with the workspace, but the original image is kept privately in Storage; without Storage, original-image upload and re-cropping will not work. Storage usage and downloads can incur charges.
+6. Add `localhost` and the eventual production domain to authorized domains.
+7. Configure Firebase App Check before opening the app to public traffic.
 
 Each user has a separate workspace under their Firebase UID. Existing browser `localStorage` data is intentionally not imported.
 
 ## Account and free-tier limits
 
 - Google can be linked after signing in with email/password.
-- Phone linking is deferred to avoid unexpected Firebase SMS/billing charges.
+- Account creation requires matching passwords and a phone number; choose a country code from the searchable picker and the number is formatted automatically. The primary email and phone must both be verified before the workspace unlocks.
+- Optional secondary email and phone fields are contact details only; they are not verified or used to sign in.
+- Firebase displays sign-in and phone-verification errors in plain language. Phone verification uses reCAPTCHA and Firebase SMS; charges/quotas depend on the Firebase project and destination country.
 - Export requests require reauthentication and a typed phrase, wait 24 hours, and are limited to one every 30 days.
 - Export and deletion requests require the account email, password, and a typed phrase. Logging in during the 30-day recovery period automatically cancels a deletion request.
 - To keep the project free-tier-only, there is no scheduled Cloud Function. A deletion past its recovery window is physically cleaned up when that account next signs in; this is not background deletion if the user never returns.

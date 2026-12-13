@@ -3,25 +3,19 @@ import { useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Plus, Trash2 } from "lucide-react";
 import { CardHead, ConfirmDialog } from "./ui";
 import { fmtMinutes } from "../lib/date";
-import { readProfilePhoto } from "../lib/profilePhoto";
+import ProfilePhotoEditor from "./ProfilePhotoEditor";
+import PhoneNumberInput from "./PhoneNumberInput";
 import type { Store, StudyClass } from "../lib/store";
 
 const STEPS = ["Profile", "Classes", "Study preferences", "Review"];
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const weekNumber = (index: number) => (index + 1) % 7;
 
-export default function Onboarding({ store }: { store: Store }) {
+export default function Onboarding({ store, uid }: { store: Store; uid: string }) {
   const [step, setStep] = useState(0);
   const [newClass, setNewClass] = useState({ title: "", subject: "", time: "16:00", minutes: 60, weekdays: [1, 3, 5] });
   const [classToRemove, setClassToRemove] = useState<StudyClass | null>(null);
-  const [photoError, setPhotoError] = useState("");
   const { state } = store;
-  const setProfilePhoto = async (file?: File) => {
-    if (!file) return;
-    setPhotoError("");
-    try { store.setProfile({ photoDataUrl: await readProfilePhoto(file) }); }
-    catch (reason) { setPhotoError(reason instanceof Error ? reason.message : "Could not save this image."); }
-  };
   const addClass = () => {
     if (!newClass.title.trim() || !newClass.weekdays.length) return;
     const item: StudyClass = {
@@ -46,12 +40,8 @@ export default function Onboarding({ store }: { store: Store }) {
         </div>
         {step === 0 && <section className="stack">
           <CardHead title="Your study profile" sub="This helps personalise your preparation workspace." />
-          <label className="label" htmlFor="ob-photo">Profile picture <span className="muted">(optional)</span></label>
-          <div className="profile-photo-picker">
-            <div className="avatar xl">{state.profile.photoDataUrl ? <img src={state.profile.photoDataUrl} alt="Profile preview" /> : state.profile.name.trim().slice(0, 1).toUpperCase() || "A"}</div>
-            <input id="ob-photo" className="field" type="file" accept="image/*" onChange={(e) => void setProfilePhoto(e.target.files?.[0])} />
-          </div>
-          {photoError && <p className="auth-message error" role="alert">{photoError}</p>}
+          <label className="label">Profile picture <span className="muted">(optional)</span></label>
+          <ProfilePhotoEditor uid={uid} name={state.profile.name} photoDataUrl={state.profile.photoDataUrl} photoStoragePath={state.profile.photoStoragePath} size="xl" onSave={(photoDataUrl, photoStoragePath) => store.setProfile({ photoDataUrl, photoStoragePath })} />
           <label className="label" htmlFor="ob-name">Name</label>
           <input id="ob-name" className="field" autoComplete="name" maxLength={40} value={state.profile.name} onChange={(e) => store.setProfile({ name: e.target.value })} />
           <label className="label" htmlFor="ob-class">Current class</label>
@@ -64,6 +54,10 @@ export default function Onboarding({ store }: { store: Store }) {
           </select>
           <label className="label" htmlFor="ob-exam">Target exam date</label>
           <input id="ob-exam" className="field" type="date" value={state.examDate} onChange={(e) => e.target.value && store.setExamDate(e.target.value)} />
+          <CardHead title="Extra contact details" sub="Optional backup contacts. These are not verified and won't be used to sign in." />
+          <label className="label" htmlFor="ob-secondary-email">Secondary email <span className="muted">(optional)</span></label>
+          <input id="ob-secondary-email" className="field" type="email" autoComplete="email" value={state.profile.secondaryEmail} onChange={(e) => store.setProfile({ secondaryEmail: e.target.value })} />
+          <PhoneNumberInput id="ob-secondary-phone" numberLabel="Secondary phone (optional)" value={state.profile.secondaryPhone} onChange={(secondaryPhone) => store.setProfile({ secondaryPhone })} />
           <p className="muted small">A target score is optional and can be added to your profile later.</p>
         </section>}
         {step === 1 && <section className="stack">

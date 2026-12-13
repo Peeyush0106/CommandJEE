@@ -1,12 +1,16 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  createUserWithEmailAndPassword, deleteUser, EmailAuthProvider,
+  createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, linkWithPhoneNumber, RecaptchaVerifier,
   onAuthStateChanged, reauthenticateWithCredential, reload, sendEmailVerification,
   sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type User,
 } from "firebase/auth";
+import { Check, Circle } from "lucide-react";
+import { isValidPhoneNumber } from "libphonenumber-js";
 import { deleteDoc, doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db, firebaseReady } from "../lib/firebase";
+import { friendlyFirebaseError } from "../lib/firebaseErrors";
+import PhoneNumberInput from "./PhoneNumberInput";
 
 type AccountMeta = {
   deletionRequestedAt?: number;
@@ -17,6 +21,14 @@ type AccountMeta = {
 };
 type AuthGateProps = { children: (props: { user: User; accountMeta: AccountMeta; notice: string; signOut: () => Promise<void> }) => ReactNode };
 const GRACE_PERIOD = 30 * 24 * 60 * 60 * 1000;
+const PASSWORD_REQUIREMENTS = [
+  { label: "At least 8 characters", test: (value: string) => value.length >= 8 },
+  { label: "One uppercase letter (A–Z)", test: (value: string) => /[A-Z]/.test(value) },
+  { label: "One lowercase letter (a–z)", test: (value: string) => /[a-z]/.test(value) },
+  { label: "One number (0–9)", test: (value: string) => /\d/.test(value) },
+  { label: "One special character (for example, ! or #)", test: (value: string) => /[^A-Za-z0-9]/.test(value) },
+  { label: "No spaces", test: (value: string) => !/\s/.test(value) },
+];
 
 export default function AuthGate({ children }: AuthGateProps) {
   const [user, setUser] = useState<User | null>(null);
@@ -25,6 +37,12 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [mode, setMode] = useState<"sign-in" | "sign-up" | "reset">("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordSpaceNotice, setPasswordSpaceNotice] = useState(false);
+  const [signupPhone, setSignupPhone] = useState("");
+  const [phoneToVerify, setPhoneToVerify] = useState("");
+  const [phoneCode, setPhoneCode] = useState("");
+  const [phoneCodeSent, setPhoneCodeSent] = useState(false);
   const [deletionPassword, setDeletionPassword] = useState("");
   const [deletionEmail, setDeletionEmail] = useState("");
   const [deletionPhrase, setDeletionPhrase] = useState("");
@@ -32,6 +50,29 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [notice, setNotice] = useState("");
   const [working, setWorking] = useState(false);
   const [, forceAuthRefresh] = useState(0);
+  const recaptcha = useRef<RecaptchaVerifier | null>(null);
+  const passwordRequirementsMet = PASSWORD_REQUIREMENTS.filter(({ test }) => test(password)).length;
+  const isStrongPassword = passwordRequirementsMet === PASSWORD_REQUIREMENTS.length;
+  const passwordsMatch = Boolean(confirmPassword) && password === confirmPassword;
+  const passwordStrength = passwordRequirementsMet === PASSWORD_REQUIREMENTS.length
+    ? "Strong"
+    : passwordRequirementsMet >= 3 ? "Fair" : "Weak";
+  const preventPasswordSpace = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === " ") {
+      event.preventDefault();
+      setPasswordSpaceNotice(true);
+    }
+  };
+  const updatePassword = (value: string, setValue: (next: string) => void) => {
+    if (/\s/.test(value)) {
+      setPasswordSpaceNotice(true);
+      setValue(value.replace(/\s/g, ""));
+      return;
+    }
+    setValue(value);
+  };
+
+  useEffect(() => () => recaptcha.current?.clear(), []);
 
   useEffect(() => {
     const firestore = db;
@@ -43,6 +84,8 @@ export default function AuthGate({ children }: AuthGateProps) {
         setUser(next);
         if (!next) {
           setAccountMeta({});
+          setPhoneCodeSent(false);
+          setPhoneCode("");
           setChecking(false);
           return;
         }
@@ -56,6 +99,15 @@ export default function AuthGate({ children }: AuthGateProps) {
             setChecking(false);
             return;
           }
+          const pendingPhone = typeof window !== "undefined"
+            ? window.sessionStorage.getItem(`commandjee.pending-phone.${next.uid}`)
+              ?? (next.email ? window.sessionStorage.getItem(`commandjee.pending-phone.${next.email.toLowerCase()}`) : null)
+            : null;
+          if (pendingPhone) {
+            window.sessionStorage.setItem(`commandjee.pending-phone.${next.uid}`, pendingPhone);
+            if (next.email) window.sessionStorage.removeItem(`commandjee.pending-phone.${next.email.toLowerCase()}`);
+          }
+          setPhoneToVerify(next.phoneNumber ?? pendingPhone ?? "");
           const metaRef = doc(firestore, "users", next.uid, "account", "state");
           const snapshot = await getDoc(metaRef);
           const meta = snapshot.exists() ? snapshot.data() as AccountMeta : {};
@@ -71,12 +123,12 @@ export default function AuthGate({ children }: AuthGateProps) {
             setAccountMeta(meta);
           }
         } catch (reason) {
-          setError(reason instanceof Error ? reason.message : "Could not load your account status.");
+          setError(friendlyFirebaseError(reason, "We couldn't load your account details. Check your connection and try again."));
         }
         setChecking(false);
       })();
     }, (reason) => {
-      setError(reason.message);
+      setError(friendlyFirebaseError(reason, "We couldn't check your sign-in status. Refresh the page and try again."));
       setChecking(false);
     });
     return unsubscribe;
@@ -85,12 +137,29 @@ export default function AuthGate({ children }: AuthGateProps) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!auth) return;
+    if (mode === "sign-up" && !isStrongPassword) {
+      setError("Your password doesn't meet all the listed requirements. Spaces are not allowed.");
+      return;
+    }
+    if (mode === "sign-up" && password !== confirmPassword) {
+      setError("The passwords don't match. Enter the same password in both fields.");
+      return;
+    }
+    if (mode === "sign-up" && !isValidPhoneNumber(signupPhone.trim())) {
+      setError("Choose a country code and enter a valid phone number.");
+      return;
+    }
     setWorking(true);
     setError("");
+    setNotice("");
     try {
       if (mode === "sign-up") {
+        window.sessionStorage.setItem(`commandjee.pending-phone.${email.trim().toLowerCase()}`, signupPhone.trim());
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        window.sessionStorage.removeItem(`commandjee.pending-phone.${email.trim().toLowerCase()}`);
+        window.sessionStorage.setItem(`commandjee.pending-phone.${credential.user.uid}`, signupPhone.trim());
         await sendEmailVerification(credential.user);
+        setNotice("Account created. Verify your email, then we'll send a code to verify your phone number.");
       } else if (mode === "reset") {
         await sendPasswordResetEmail(auth, email.trim());
         setNotice("Password reset email sent. Check your inbox.");
@@ -98,8 +167,9 @@ export default function AuthGate({ children }: AuthGateProps) {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Authentication failed. Please try again.");
+      setError(friendlyFirebaseError(reason, "We couldn't complete that request. Check your details and try again."));
     } finally {
+      if (mode === "sign-up") window.sessionStorage.removeItem(`commandjee.pending-phone.${email.trim().toLowerCase()}`);
       setWorking(false);
     }
   };
@@ -112,12 +182,14 @@ export default function AuthGate({ children }: AuthGateProps) {
       await reload(user);
       await user.getIdToken(true);
       if (!user.emailVerified) {
-        setError("Email not verified yet. Use the link we emailed you, then check again.");
+        setError("Your email hasn't been verified yet. Open the link we emailed you, then check again.");
         return;
       }
+      const pendingPhone = window.sessionStorage.getItem(`commandjee.pending-phone.${user.uid}`);
+      setPhoneToVerify(user.phoneNumber ?? pendingPhone ?? "");
       forceAuthRefresh((n) => n + 1);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not check email verification.");
+      setError(friendlyFirebaseError(reason, "We couldn't check your email verification. Try again."));
     } finally {
       setWorking(false);
     }
@@ -126,7 +198,65 @@ export default function AuthGate({ children }: AuthGateProps) {
   const signOutUser = async () => {
     if (!auth) return;
     try { await signOut(auth); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Could not sign out."); }
+    catch (reason) { setError(friendlyFirebaseError(reason, "We couldn't sign you out. Try again.")); }
+  };
+
+  const sendPhoneCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!auth || !user) return;
+    const phone = phoneToVerify.trim();
+    if (!isValidPhoneNumber(phone)) {
+      setError("Choose a country code and enter a valid phone number.");
+      return;
+    }
+    setWorking(true);
+    setError("");
+    setNotice("");
+    try {
+      recaptcha.current?.clear();
+      recaptcha.current = new RecaptchaVerifier(auth, "phone-recaptcha", { size: "normal" });
+      const confirmation = await linkWithPhoneNumber(user, phone, recaptcha.current);
+      setPhoneToVerify(phone);
+      setPhoneCodeSent(true);
+      setNotice(`A verification code was sent to ${phone}. Enter it below.`);
+      window.sessionStorage.setItem(`commandjee.pending-phone.${user.uid}`, phone);
+      phoneConfirmation.current = confirmation;
+    } catch (reason) {
+      const code = reason && typeof reason === "object" && "code" in reason && typeof reason.code === "string" ? reason.code : "";
+      setError(code === "auth/operation-not-allowed" || code === "auth/admin-restricted-operation"
+        ? "Phone verification is disabled for this Firebase project. In Firebase Console, open Authentication → Sign-in method (or Providers) → Phone and enable it. Also add this site under Authentication → Settings → Authorized domains, then retry."
+        : friendlyFirebaseError(reason, "We couldn't send a verification code. Check the number and try again."));
+      recaptcha.current?.clear();
+      recaptcha.current = null;
+    } finally { setWorking(false); }
+  };
+
+  const phoneConfirmation = useRef<import("firebase/auth").ConfirmationResult | null>(null);
+  const confirmPhoneCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!user || !phoneConfirmation.current) {
+      setError("Your verification session has expired. Request a new code.");
+      setPhoneCodeSent(false);
+      return;
+    }
+    setWorking(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await phoneConfirmation.current.confirm(phoneCode.trim());
+      await reload(result.user);
+      setUser(result.user);
+      window.sessionStorage.removeItem(`commandjee.pending-phone.${user.uid}`);
+      phoneConfirmation.current = null;
+      recaptcha.current?.clear();
+      recaptcha.current = null;
+      setPhoneCodeSent(false);
+      setPhoneCode("");
+      setNotice("Phone number verified. Your account is ready.");
+      forceAuthRefresh((n) => n + 1);
+    } catch (reason) {
+      setError(friendlyFirebaseError(reason, "We couldn't verify that code. Check it or request a new one."));
+    } finally { setWorking(false); }
   };
 
   const finishExpiredDeletion = async (event: React.FormEvent) => {
@@ -150,7 +280,7 @@ export default function AuthGate({ children }: AuthGateProps) {
       await deleteDoc(doc(firestore, "users", user.uid, "account", "state"));
       await deleteUser(user);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not finish account deletion. Sign in again and retry.");
+      setError(friendlyFirebaseError(reason, "We couldn't finish deleting your account. Sign in again and retry."));
     } finally {
       setWorking(false);
     }
@@ -186,10 +316,33 @@ export default function AuthGate({ children }: AuthGateProps) {
       <p className="muted">We sent a verification link to <b>{user.email}</b>. Your study data stays locked until you verify it.</p>
       <div className="auth-actions">
         <button className="btn primary" disabled={working} onClick={() => void verifyEmail()}>{working ? "Checking…" : "I’ve verified my email"}</button>
-        <button className="btn" disabled={working} onClick={() => { setWorking(true); void sendEmailVerification(user).then(() => setNotice("Verification email sent again.")).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not send verification email.")).finally(() => setWorking(false)); }}>Resend email</button>
+        <button className="btn" disabled={working} onClick={() => { setWorking(true); void sendEmailVerification(user).then(() => setNotice("Verification email sent again. Check your inbox and spam folder.")).catch((reason: unknown) => setError(friendlyFirebaseError(reason, "We couldn't resend the verification email. Try again."))).finally(() => setWorking(false)); }}>Resend email</button>
         <button className="text-btn" onClick={() => void signOutUser()}>Sign out</button>
       </div>
       <AuthMessage error={error} notice={notice} />
+    </AuthShell>
+  );
+  if (user && !user.phoneNumber) return (
+    <AuthShell>
+      <h1>Verify your phone number</h1>
+      <p className="muted">Email verified. Phone verification is also required before setup can continue. SMS may incur charges from Firebase or your carrier.</p>
+      {!phoneCodeSent ? (
+        <form className="auth-form" onSubmit={(event) => void sendPhoneCode(event)}>
+          <PhoneNumberInput id="signup-phone-verify" value={phoneToVerify} onChange={setPhoneToVerify} required />
+          <div id="phone-recaptcha" />
+          <button className="btn primary block" disabled={working || !phoneToVerify.trim()}>{working ? "Sending code…" : "Send verification code"}</button>
+        </form>
+      ) : (
+        <form className="auth-form" onSubmit={(event) => void confirmPhoneCode(event)}>
+          <p className="muted">Enter the SMS code sent to <b>{phoneToVerify}</b>.</p>
+          <label className="label" htmlFor="phone-code">Verification code</label>
+          <input id="phone-code" className="field" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={phoneCode} onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+          <button className="btn primary block" disabled={working || phoneCode.length < 6}>{working ? "Verifying…" : "Verify phone number"}</button>
+          <button type="button" className="text-btn" disabled={working} onClick={() => { phoneConfirmation.current = null; recaptcha.current?.clear(); recaptcha.current = null; setPhoneCodeSent(false); setPhoneCode(""); setError(""); }}>Use a different number or resend code</button>
+        </form>
+      )}
+      <AuthMessage error={error} notice={notice} />
+      <button className="text-btn" onClick={() => void signOutUser()}>Sign out</button>
     </AuthShell>
   );
   if (user) return <>{children({ user, accountMeta, notice, signOut: signOutUser })}</>;
@@ -197,22 +350,48 @@ export default function AuthGate({ children }: AuthGateProps) {
   return (
     <AuthShell>
       <h1>{mode === "sign-up" ? "Create your account" : mode === "reset" ? "Reset your password" : "Welcome back"}</h1>
-      <p className="muted">Sign in to your private CommandJEE workspace. Each account’s study data is kept separate.</p>
-      <form className="auth-form" onSubmit={submit}>
-        <label className="label" htmlFor="auth-email">Email</label>
-        <input id="auth-email" className="field" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        {mode !== "reset" && <>
-          <label className="label" htmlFor="auth-password">Password</label>
-          <input id="auth-password" className="field" type="password" minLength={6} autoComplete={mode === "sign-up" ? "new-password" : "current-password"} required value={password} onChange={(e) => setPassword(e.target.value)} />
+      <p className="muted">{mode === "sign-up" ? "Create a private workspace. Verify both your email and phone to finish account setup." : mode === "reset" ? "We'll email you a secure password reset link." : "Sign in to your private CommandJEE workspace. Each account’s study data is kept separate."}</p>
+      {mode === "sign-up" ? <form key="sign-up" className="auth-form" onSubmit={(event) => void submit(event)}>
+        <label className="label" htmlFor="signup-email">Email address</label>
+        <input id="signup-email" name="signup-username" className="field" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <PhoneNumberInput id="signup-phone" value={signupPhone} onChange={setSignupPhone} required />
+        <p className="muted small">A text message will be sent to verify this number. Firebase or your carrier may charge for SMS.</p>
+        <label className="label" htmlFor="signup-password">Password</label>
+        <input id="signup-password" name="signup-new-password" className="field" type="password" minLength={8} autoComplete="new-password" aria-describedby="password-strength password-requirements" aria-invalid={Boolean(password) && !isStrongPassword} required value={password} onKeyDown={preventPasswordSpace} onChange={(e) => updatePassword(e.target.value, setPassword)} />
+        {passwordSpaceNotice && <p className="password-space-notice" role="status">Spaces aren’t allowed in passwords. Spaces pasted into this field are removed automatically.</p>}
+        <div className={`password-strength ${password ? `is-${passwordStrength.toLowerCase()}` : ""}`} id="password-strength" aria-live="polite">
+          <div className="password-strength-heading"><span>Password strength</span><b>{password ? passwordStrength : "Not entered"}</b></div>
+          <div className="password-strength-track" role="meter" aria-label="Password strength" aria-valuemin={0} aria-valuemax={PASSWORD_REQUIREMENTS.length} aria-valuenow={passwordRequirementsMet}>
+            {PASSWORD_REQUIREMENTS.map(({ label }, index) => <span key={label} className={index < passwordRequirementsMet ? "on" : ""} />)}
+          </div>
+        </div>
+        <ul className="password-requirements" id="password-requirements" aria-label="Password requirements">
+          {PASSWORD_REQUIREMENTS.map(({ label, test }) => {
+            const met = test(password);
+            const Icon = met ? Check : Circle;
+            return <li key={label} className={met ? "met" : ""}><Icon size={14} aria-hidden="true" />{label}</li>;
+          })}
+        </ul>
+        <label className="label" htmlFor="signup-password-confirm">Confirm password</label>
+        <input id="signup-password-confirm" name="signup-confirm-password" className="field" type="password" autoComplete="new-password" aria-describedby={confirmPassword ? "password-match" : undefined} aria-invalid={Boolean(confirmPassword) && !passwordsMatch} required value={confirmPassword} onKeyDown={preventPasswordSpace} onChange={(e) => updatePassword(e.target.value, setConfirmPassword)} />
+        {confirmPassword && <p className={`password-match ${passwordsMatch ? "met" : ""}`} id="password-match" role="status">{passwordsMatch ? "Passwords match." : "Passwords don't match yet."}</p>}
+        <button className="btn primary block" disabled={working || !isStrongPassword || !passwordsMatch}>{working ? "Creating account…" : "Create account"}</button>
+      </form> : <form key={mode} className="auth-form" onSubmit={(event) => void submit(event)}>
+        <label className="label" htmlFor={`${mode}-email`}>Email</label>
+        <input id={`${mode}-email`} name="username" className="field" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        {mode === "sign-in" && <>
+          <label className="label" htmlFor="signin-password">Password</label>
+          <input id="signin-password" name="password" className="field" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </>}
-        <button className="btn primary block" disabled={working}>{working ? "Please wait…" : mode === "sign-up" ? "Create account" : mode === "reset" ? "Send reset link" : "Sign in"}</button>
-      </form>
+        <button className="btn primary block" disabled={working}>{working ? "Please wait…" : mode === "reset" ? "Send reset link" : "Sign in"}</button>
+      </form>}
       <AuthMessage error={error} notice={notice} />
       <div className="auth-actions">
-        {mode === "sign-in" && <button className="text-btn" onClick={() => setMode("reset")}>Forgot password?</button>}
-        <button className="text-btn" onClick={() => { setError(""); setMode(mode === "sign-up" ? "sign-in" : "sign-up"); }}>{mode === "sign-up" ? "Already have an account? Sign in" : "New here? Create an account"}</button>
+        {mode === "sign-in" && <button className="text-btn" onClick={() => { setError(""); setNotice(""); setEmail(""); setPassword(""); setMode("reset"); }}>Forgot password?</button>}
+        {mode !== "reset" && <button className="text-btn" onClick={() => { setError(""); setNotice(""); setEmail(""); setPassword(""); setConfirmPassword(""); setSignupPhone(""); setMode(mode === "sign-up" ? "sign-in" : "sign-up"); }}>{mode === "sign-up" ? "Already have an account? Sign in" : "New here? Create an account"}</button>}
+        {mode === "reset" && <button className="text-btn" onClick={() => { setError(""); setNotice(""); setEmail(""); setMode("sign-in"); }}>Back to sign in</button>}
       </div>
-      <p className="auth-foot">Email verification is required. Google and phone can be linked later in account settings.</p>
+      <p className="auth-foot">{mode === "sign-up" ? "Email and phone verification are required. Phone verification uses SMS and may incur charges." : "Sign-in uses your verified email and password."}</p>
     </AuthShell>
   );
 }
