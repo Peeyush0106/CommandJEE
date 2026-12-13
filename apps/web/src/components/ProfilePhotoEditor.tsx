@@ -2,7 +2,8 @@
 import { useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
 import { deleteObject, ref, uploadBytes } from "firebase/storage";
-import { storage } from "../lib/firebase";
+import { doc, setDoc } from "firebase/firestore";
+import { db, storage } from "../lib/firebase";
 import { friendlyFirebaseError } from "../lib/firebaseErrors";
 import { ConfirmDialog, Modal } from "./ui";
 import { initials } from "./pages/Profile";
@@ -13,6 +14,9 @@ type Props = {
   photoDataUrl: string;
   photoStoragePath: string;
   size?: "lg" | "xl";
+  showHint?: boolean;
+  stackActions?: boolean;
+  retainPreviousPhoto?: boolean;
   onSave: (photoDataUrl: string, storagePath: string) => void;
 };
 type Offset = { x: number; y: number };
@@ -61,7 +65,7 @@ function cropImage(image: HTMLImageElement, zoom: number, offset: Offset): strin
   throw new Error("This image is too detailed to save as a profile picture. Try a smaller picture.");
 }
 
-export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStoragePath, size = "lg", onSave }: Props) {
+export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStoragePath, size = "lg", showHint = true, stackActions = false, retainPreviousPhoto = false, onSave }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dragStart = useRef<{ pointerX: number; pointerY: number; offset: Offset } | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -124,7 +128,14 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
       const photoDataUrl = cropImage(image, zoom, offset);
       uploadedPath = `users/${uid}/profile/${crypto.randomUUID()}`;
       await uploadBytes(ref(storage, uploadedPath), file, { contentType: file.type });
-      if (photoStoragePath) {
+      if (retainPreviousPhoto && (photoDataUrl || photoStoragePath)) {
+        if (!db) throw new Error("Firestore is unavailable to save profile photo history.");
+        await setDoc(doc(db, "users", uid, "profilePhotoHistory", crypto.randomUUID()), {
+          storagePath: photoStoragePath,
+          photoDataUrl,
+          replacedAt: Date.now(),
+        });
+      } else if (photoStoragePath) {
         try {
           await deleteObject(ref(storage, photoStoragePath));
         } catch {
@@ -173,7 +184,7 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
   };
 
   return (
-    <div className="profile-photo-editor">
+    <div className={`profile-photo-editor${stackActions ? " stacked-actions" : ""}`}>
       <div className={`avatar ${size}`} aria-hidden>{photoDataUrl ? <img src={photoDataUrl} alt="" /> : initials(name)}</div>
       <div className="profile-photo-actions">
         <input ref={inputRef} className="photo-file-input" type="file" accept="image/*" aria-label="Choose profile picture" onChange={(event) => {
@@ -184,7 +195,7 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
         <button className="btn sm" type="button" onClick={() => inputRef.current?.click()}><ImagePlus size={14} />{photoDataUrl ? "Change picture" : "Choose picture"}</button>
         {photoDataUrl && <button className="btn sm danger" type="button" onClick={() => setConfirmRemove(true)}><Trash2 size={14} />Remove</button>}
       </div>
-      <p className="muted small">Choose and crop a picture. The original is stored privately with your account.</p>
+      {showHint && <p className="muted small">Choose and crop a picture. The original is stored privately with your account.</p>}
       {error && <p className="auth-message error" role="alert">{error}</p>}
 
       {image && <Modal title="Crop profile picture" size="sm" onClose={clearEditor} footer={<>
@@ -193,9 +204,9 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
       </>}>
         <div
           className="photo-crop-window"
-          onPointerDown={(event) => { dragStart.current = { pointerX: event.clientX, pointerY: event.clientY, offset }; event.currentTarget.setPointerCapture(event.pointerId); }}
+          onPointerDown={(event) => { if (saving) return; dragStart.current = { pointerX: event.clientX, pointerY: event.clientY, offset }; event.currentTarget.setPointerCapture(event.pointerId); }}
           onPointerMove={(event) => {
-            if (!dragStart.current) return;
+            if (saving || !dragStart.current) return;
             setOffset(clampOffset({
               x: dragStart.current.offset.x + event.clientX - dragStart.current.pointerX,
               y: dragStart.current.offset.y + event.clientY - dragStart.current.pointerY,
@@ -208,7 +219,7 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
           <span className="photo-crop-hint">Drag to reposition</span>
         </div>
         <label className="label photo-zoom" htmlFor="photo-zoom">Zoom</label>
-        <input id="photo-zoom" type="range" min={1} max={MAX_ZOOM} step={0.01} value={zoom} onChange={(event) => {
+        <input id="photo-zoom" type="range" min={1} max={MAX_ZOOM} step={0.01} value={zoom} disabled={saving} onChange={(event) => {
           const nextZoom = Number(event.target.value);
           setZoom(nextZoom);
           setOffset((current) => clampOffset(current, nextZoom));

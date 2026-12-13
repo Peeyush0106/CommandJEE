@@ -10,6 +10,7 @@ type Props = {
   defaultCountry?: CountryCode;
   required?: boolean;
   numberLabel?: string;
+  disabled?: boolean;
 };
 
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
@@ -22,7 +23,7 @@ const countries = getCountries()
   }))
   .sort((a, b) => a.name.localeCompare(b.name));
 
-export default function PhoneNumberInput({ id, value, onChange, defaultCountry = "IN", required = false, numberLabel = "Phone number" }: Props) {
+export default function PhoneNumberInput({ id, value, onChange, defaultCountry = "IN", required = false, numberLabel = "Phone number", disabled = false }: Props) {
   const parsedValue = parsePhoneNumberFromString(value);
   const [country, setCountry] = useState<CountryCode>(parsedValue?.country ?? defaultCountry);
   const [nationalDigits, setNationalDigits] = useState(parsedValue?.nationalNumber ?? value.replace(/\D/g, ""));
@@ -119,6 +120,7 @@ export default function PhoneNumberInput({ id, value, onChange, defaultCountry =
           aria-controls={`${id}-country-options`}
           autoComplete="tel-country-code"
           placeholder="Search country or code"
+          disabled={disabled}
           value={countryMenuOpen ? countrySearch : `+${selectedCountry.callingCode}`}
           onFocus={() => { setCountrySearch(""); setCountryMenuOpen(true); }}
           onChange={(event) => { setCountrySearch(event.target.value); setCountryMenuOpen(true); }}
@@ -137,6 +139,7 @@ export default function PhoneNumberInput({ id, value, onChange, defaultCountry =
                 key={entry.country}
                 ref={(element) => { if (element) countryOptionRefs.current[index] = element; }}
                 type="button"
+                disabled={disabled}
                 role="option"
                 aria-selected={entry.country === country}
                 className="phone-country-option"
@@ -159,6 +162,7 @@ export default function PhoneNumberInput({ id, value, onChange, defaultCountry =
           inputMode="tel"
           autoComplete="tel-national"
           required={required}
+          disabled={disabled}
           placeholder={country === "IN" ? "XXXXX XXXXX" : "Phone number"}
           value={formattedNumber}
           onChange={(event) => changeNumber(event.target.value)}

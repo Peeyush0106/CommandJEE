@@ -20,7 +20,7 @@ export type StudyClass = {
 };
 export type State = {
   chapters: Chapter[]; tasks: Task[]; mocks: Mock[]; classes: StudyClass[];
-  theme: "dark" | "light"; targetHours: number;
+  theme: "dark" | "light"; targetHours: number; retainReplacedProfilePhotos: boolean; retainAboutYouHistory: boolean;
   dayStartMinutes: number;
   /** ISO date (YYYY-MM-DD); the exam starts at midnight IST. */
   examDate: string;
@@ -39,7 +39,7 @@ const freshChapters = (): Chapter[] =>
   CHAPTERS.map((x, i) => ({ ...x, sortOrder: i, status: migrateStatus(x.status) as ChapterStatus }));
 
 export const initialState = (): State => ({
-  chapters: freshChapters(), tasks: [], mocks: [], classes: [], theme: "dark", targetHours: 6,
+  chapters: freshChapters(), tasks: [], mocks: [], classes: [], theme: "dark", targetHours: 6, retainReplacedProfilePhotos: false, retainAboutYouHistory: false,
   dayStartMinutes: 0, examDate: "2027-01-15", focusLog: [],
   profile: { name: "", targetScore: "", studentClass: "", attempt: "", photoDataUrl: "", photoStoragePath: "", secondaryEmail: "", secondaryPhone: "" },
   onboardingComplete: false, weekStartsOn: "monday", pomodoroMinutes: 25, security: { passkeysEnabled: false },
@@ -59,6 +59,8 @@ function normalise(raw: unknown): State {
     classes: Array.isArray(x.classes) ? x.classes : [],
     theme: x.theme === "light" ? "light" : "dark",
     targetHours: typeof x.targetHours === "number" && x.targetHours > 0 ? Math.max(1, Math.min(20, Math.round(x.targetHours))) : base.targetHours,
+    retainReplacedProfilePhotos: x.retainReplacedProfilePhotos === true,
+    retainAboutYouHistory: x.retainAboutYouHistory === true,
     dayStartMinutes: typeof x.dayStartMinutes === "number" ? Math.max(0, Math.min(480, Math.round(x.dayStartMinutes / 30) * 30)) : 0,
     focusLog: Array.isArray(x.focusLog) ? x.focusLog : [],
     profile: {
@@ -189,6 +191,8 @@ export function useStore(uid: string) {
   const setTheme = useCallback((theme: State["theme"]) => setState((s) => ({ ...s, theme })), []);
   const setExamDate = useCallback((examDate: string) => setState((s) => ({ ...s, examDate })), []);
   const setTargetHours = useCallback((targetHours: number) => setState((s) => ({ ...s, targetHours: Math.max(1, Math.min(20, Math.round(targetHours))) })), []);
+  const setRetainReplacedProfilePhotos = useCallback((enabled: boolean) => setState((s) => ({ ...s, retainReplacedProfilePhotos: enabled })), []);
+  const setRetainAboutYouHistory = useCallback((enabled: boolean) => setState((s) => ({ ...s, retainAboutYouHistory: enabled })), []);
   const setDayStartMinutes = useCallback((dayStartMinutes: number) => setState((s) => ({ ...s, dayStartMinutes: Math.max(0, Math.min(480, Math.round(dayStartMinutes / 30) * 30)) })), []);
   const addFocus = useCallback((e: FocusEntry) => setState((s) => ({ ...s, focusLog: [...s.focusLog, e] })), []);
   const setProfile = useCallback((p: Partial<Profile>) => setState((s) => ({ ...s, profile: { ...s.profile, ...p } })), []);
@@ -199,6 +203,6 @@ export function useStore(uid: string) {
   const updateWeekStart = useCallback((weekStartsOn: State["weekStartsOn"]) => setState((s) => ({ ...s, weekStartsOn })), []);
   const setPomodoroMinutes = useCallback((pomodoroMinutes: number) => setState((s) => ({ ...s, pomodoroMinutes: Math.max(5, Math.min(120, pomodoroMinutes)) })), []);
 
-  return { state, ready, saveError, syncError, patchChapter, reorderChapters, addTask, updateTask, toggleTask, toggleTaskItem, removeTask, restoreTask, addMock, removeMock, restoreMock, setTheme, addFocus, setProfile, setExamDate, setTargetHours, setDayStartMinutes, completeOnboarding, addClass, updateClass, removeClass, updateWeekStart, setPomodoroMinutes };
+  return { state, ready, saveError, syncError, patchChapter, reorderChapters, addTask, updateTask, toggleTask, toggleTaskItem, removeTask, restoreTask, addMock, removeMock, restoreMock, setTheme, addFocus, setProfile, setExamDate, setTargetHours, setRetainReplacedProfilePhotos, setRetainAboutYouHistory, setDayStartMinutes, completeOnboarding, addClass, updateClass, removeClass, updateWeekStart, setPomodoroMinutes };
 }
 export type Store = ReturnType<typeof useStore>;

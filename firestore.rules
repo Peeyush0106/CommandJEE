@@ -14,5 +14,13 @@ service cloud.firestore {
     match /users/{uid}/account/state {
       allow read, write: if verifiedOwner(uid);
     }
+
+    match /users/{uid}/profilePhotoHistory/{photoId} {
+      allow read, write: if verifiedOwner(uid);
+    }
+
+    match /users/{uid}/profileHistory/{historyId} {
+      allow read, write: if verifiedOwner(uid);
+    }
   }
 }
