@@ -135,7 +135,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
 
   return (
     <ToastContext.Provider value={toast}>
-      <div className="app">
+      <div className={`app${route.page === "ai" ? " app-ai" : ""}`}>
         <aside className="sidebar">
           <a className="brand" href="#/dashboard"><img className="logo-img" src="/logo-128.png" alt="" /><span>Command<b>JEE</b></span></a>
           <nav aria-label="Main">
@@ -171,7 +171,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
             </div>
           </header>
 
-          <main key={route.page} className="page">
+          <main key={route.page} className={`page${route.page === "ai" ? " page-ai" : ""}`}>
             {notice && <div className="account-notice" role="status">{notice}</div>}
             {store.syncError && <SyncNotice message={store.syncError} />}
             {accountMeta.deletionRequestedAt && <div className="account-notice warning" role="status">Account deletion is scheduled. Sign out and sign back in within 30 days to automatically restore your account. <button className="text-btn" onClick={() => void signOut()}>Sign out</button></div>}

@@ -271,6 +271,16 @@ button.cal-cell:hover { border-color: var(--accent); } .cal-cell.today .cal-num 
 .bubble { max-width: 86%; padding: 11px 14px; border-radius: 14px 14px 14px 4px; background: var(--panel-2); font-size: 14px; line-height: 1.55; } .bubble.user { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--accent-strong); color: #fff; } :root[data-theme="dark"] .bubble.user { background: var(--accent); color: var(--accent-ink); }
 .proposal { padding: 14px; border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--amber) 8%, transparent); } .proposal ul { margin: 8px 0 12px; padding-left: 19px; font-size: 13.5px; line-height: 1.7; }
 .prompts { margin: 8px 0 12px; } .chat-form { display: flex; gap: 10px; } .foot-note { margin-top: 10px; }
+@media (min-width: 1181px) {
+  .app.app-ai { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  .app.app-ai .content { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  .app.app-ai .topbar { flex: none; }
+  .app.app-ai .page-ai { display: flex; flex: 1; flex-direction: column; gap: 12px; width: 100%; max-width: none; min-height: 0; overflow: hidden; padding-top: 16px; padding-bottom: 16px; }
+  .app.app-ai .page-ai > .grid-chat { flex: 1; min-height: 0; align-items: stretch; }
+  .app.app-ai .page-ai > .grid-chat > .chat { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .app.app-ai .chat-log { flex: 1; min-height: 0; max-height: none; }
+  .app.app-ai .grid-chat > aside { align-self: start; }
+}
 .kv { padding: 11px 0; border-top: 1px solid var(--line); } .kv:first-child { border-top: 0; } .note { margin-top: 14px; padding: 13px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel-2); } .note p { margin-top: 4px; }
 .settings .card { display: flex; flex-direction: column; } .settings .card .card-head { margin-bottom: 14px; } .danger-zone { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); } .danger-zone .btn { align-self: flex-start; }
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Send, Sparkles } from "lucide-react";
 import { CardHead, useToast } from "../ui";
 import { addDays, today } from "../../lib/date";
+import { SUBJECTS } from "../../lib/constants";
 import { suggestTime } from "../EventWizard";
 import type { Store, Task } from "../../lib/store";
 
@@ -10,6 +11,24 @@ type Msg = { role: "assistant" | "user"; text: string };
 type Proposal = { lines: string[]; applyLabel?: string; apply?: () => string };
 const makeId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const PROMPTS = ["Plan tomorrow", "I missed some tasks, reschedule", "I'm weak in a chapter", "What should I focus on?"];
+const FALLBACK_REPLIES = [
+  "I’m still running on helpful little rules, not a connected AI. We’re still working with OpenAI to bring you GPT-5. For now, try one of the quick prompts!",
+  "Tiny status update: no AI model is plugged in just yet. We’re still working with OpenAI to bring you GPT-5. The quick buttons are ready meanwhile!",
+  "I’d love to answer that properly, but my AI brain hasn’t arrived yet. We’re still working with OpenAI to bring you GPT-5—quick prompts still work!",
+  "That one’s outside my current rulebook. I’m not connected to an AI model yet; we’re still working with OpenAI to bring you GPT-5. Try a quick prompt for now.",
+  "My AI co-pilot is still on its way! We’re still working with OpenAI to bring you GPT-5. Until then, I can help with the quick prompts below.",
+  "I’m a rule-based helper for now—no live AI behind this reply yet. We’re still working with OpenAI to bring you GPT-5. Meanwhile, the quick prompts are your best bet!",
+  "Plot twist: I can’t understand every message yet because AI isn’t connected. We’re still working with OpenAI to bring you GPT-5. Try one of the quick buttons!",
+  "I don’t have the AI upgrade just yet. We’re still working with OpenAI to bring you GPT-5. In the meantime, the quick prompts can still make a plan.",
+  "This reply came from my tiny rulebook, not an AI model. We’re still working with OpenAI to bring you GPT-5. Pick a quick prompt and I’ll do my best!",
+  "AI is not connected to me yet, so I can only handle a few familiar requests. We’re still working with OpenAI to bring you GPT-5. Thanks for being patient!",
+  "I’m still learning the basics without a live AI model. We’re still working with OpenAI to bring you GPT-5. Want to try one of the quick prompts?",
+  "No GPT-powered magic just yet—this assistant is rule-based at the moment. We’re still working with OpenAI to bring you GPT-5. The quick buttons can help meanwhile!",
+  "I can help with the quick actions, but I can’t interpret that one yet. We’re still working with OpenAI to bring you GPT-5. Thanks for your patience!",
+  "My AI connection is still under construction. We’re still working with OpenAI to bring you GPT-5. For now, choose a quick prompt and let’s get planning!",
+  "I’m not powered by a connected AI yet—just a few useful rules and those quick prompts. We’re still working with OpenAI to bring you GPT-5.",
+  "That message has me stumped for now! I’m not connected to AI yet, but we’re still working with OpenAI to bring you GPT-5. Give one of the quick prompts a go!",
+];
 
 export default function AIManager({ store }: { store: Store }) {
   const toast = useToast();
@@ -18,11 +37,12 @@ export default function AIManager({ store }: { store: Store }) {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [text, setText] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  const subjectRotation = useRef(0);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest" }); }, [msgs, proposal]);
 
   const reply = (q: string) => {
     const t0 = today();
-    let answer = "Let's break that down. Tell me the chapter, the time you have and the deadline for a more specific proposal.";
+    let answer = FALLBACK_REPLIES[Math.floor(Math.random() * FALLBACK_REPLIES.length)];
     let next: Proposal | null = null;
 
     if (/plan|tomorrow|schedule/i.test(q)) {
@@ -75,10 +95,44 @@ export default function AIManager({ store }: { store: Store }) {
         } : {}),
       };
     } else if (/focus|next|prioriti/i.test(q)) {
-      const pool = state.chapters.filter((c) => c.status === "complete_weak").concat(state.chapters.filter((c) => c.status !== "mastery" && c.priority === "P1" && c.status !== "complete_weak"));
-      const top = pool.slice(0, 4);
-      answer = top.length ? "Based on your tracker, these deserve attention first (weak chapters, then unfinished P1s):" : "Everything marked P1 is mastered — nice. Keep revising and take a mock.";
-      next = top.length ? { lines: top.map((c) => `${c.name} (${c.subject}, ${c.priority})`) } : null;
+      const weak = state.chapters.filter((c) => c.status === "complete_weak");
+      const priority = state.chapters.filter((c) => c.status !== "mastery" && c.status !== "complete_weak" && c.priority === "P1");
+      const queues = new Map(SUBJECTS.map((subject) => [subject, [
+        ...weak.filter((chapter) => chapter.subject === subject),
+        ...priority.filter((chapter) => chapter.subject === subject),
+      ]] as const));
+      const start = subjectRotation.current++ % SUBJECTS.length;
+      const subjectOrder = [...SUBJECTS.slice(start), ...SUBJECTS.slice(0, start)];
+      const top: typeof state.chapters = [];
+      while (top.length < 4) {
+        let added = false;
+        for (const subject of subjectOrder) {
+          const chapter = queues.get(subject)?.shift();
+          if (chapter) { top.push(chapter); added = true; }
+          if (top.length === 4) break;
+        }
+        if (!added) break;
+      }
+      const covered = [...new Set(top.map((chapter) => chapter.subject))];
+      answer = top.length ? `Based on your tracker, here’s a mix across ${covered.join(", ")} (weaker chapters first, then unfinished P1s):` : "Everything marked P1 is mastered — nice. Keep revising and take a mock.";
+      next = top.length ? {
+        lines: top.map((c) => `${c.name} (${c.subject}, ${c.priority}) · 60 min tomorrow`),
+        applyLabel: "Schedule focus blocks",
+        apply: () => {
+          const day = addDays(t0, 1);
+          const acc = [...state.tasks];
+          top.forEach((chapter) => {
+            const task: Task = {
+              id: makeId(), title: chapter.name, subject: chapter.subject, chapter: chapter.name,
+              date: day, time: suggestTime(acc, day, state.dayStartMinutes), minutes: 60,
+              kind: "study", done: false,
+            };
+            acc.push(task);
+            store.addTask(task);
+          });
+          return `Scheduled ${top.length} focus block${top.length === 1 ? "" : "s"} for tomorrow.`;
+        },
+      } : null;
     }
     setMsgs((m) => [...m, { role: "assistant", text: answer }]);
     setProposal(next);
