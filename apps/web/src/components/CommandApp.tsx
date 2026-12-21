@@ -4,6 +4,7 @@ import { BookOpen, CalendarClock, CalendarDays, CalendarPlus, ChartNoAxesCombine
 import type { Subject } from "@commandjee/shared";
 import { ConfirmDialog, Modal, SyncNotice, ToastContext, type ToastInput } from "./ui";
 import EventWizard from "./EventWizard";
+import StartReminder from "./StartReminder";
 import { CountdownChip, NowProvider, SidebarClock } from "./Now";
 import { PomodoroProvider, PomodoroScreen, usePomodoro } from "./Pomodoro";
 import Island from "./Island";
@@ -20,7 +21,7 @@ import Settings from "./pages/Settings";
 import Profile from "./pages/Profile";
 import { useStore, type Store, type Task } from "../lib/store";
 import { SUBJECTS } from "../lib/constants";
-import { logicalDateAt } from "../lib/date";
+import { fmtMinutes, logicalDateAt } from "../lib/date";
 import AuthGate from "./AuthGate";
 import Onboarding from "./Onboarding";
 import type { User } from "firebase/auth";
@@ -59,20 +60,21 @@ export default function CommandApp() {
 function Shell({ user, accountMeta, notice, signOut }: { user: User; accountMeta: AccountMeta; notice: string; signOut: () => Promise<void> }) {
   const store = useStore(user.uid);
   const onFocusComplete = useCallback((minutes: number, taskId: string | null) => {
-    store.addFocus({ id: Math.random().toString(36).slice(2, 10), date: logicalDateAt(new Date(), store.state.dayStartMinutes), minutes, taskId: taskId ?? undefined, at: Date.now() });
+    store.addFocus({ id: Math.random().toString(36).slice(2, 10), date: logicalDateAt(new Date(), store.state.dayStartMinutes), minutes, ...(taskId ? { taskId } : {}), at: Date.now() });
   }, [store.addFocus, store.state.dayStartMinutes]);
   if (!store.ready) return <div className="splash" aria-busy="true"><img className="logo-img lg" src="/logo.png" alt="CommandJEE" /></div>;
   if (!store.state.onboardingComplete) return <PomodoroProvider storageKey={`commandjee.pomodoro.v1.${user.uid}`} defaultFocusMinutes={store.state.pomodoroMinutes} onFocusComplete={onFocusComplete}><Onboarding store={store} uid={user.uid} /></PomodoroProvider>;
   return <PomodoroProvider storageKey={`commandjee.pomodoro.v1.${user.uid}`} defaultFocusMinutes={store.state.pomodoroMinutes} onFocusComplete={onFocusComplete}><App store={store} user={user} accountMeta={accountMeta} notice={notice} signOut={signOut} /></PomodoroProvider>;
 }
 
-const SHORTCUTS: [string, string][] = [["N", "Add a study block"], ["P", "Open the Pomodoro timer"], ["T", "Go to Today"], ["D", "Go to Dashboard"], ["Space", "Start / pause (in Pomodoro)"], ["Esc", "Close dialog · minimize Pomodoro"], ["?", "Show this list"]];
+const SHORTCUTS: [string, string][] = [["N", "Add a study block"], ["L", "Log past study"], ["P", "Open the Pomodoro timer"], ["T", "Go to Today"], ["D", "Go to Dashboard"], ["Space", "Start / pause (in Pomodoro)"], ["Esc", "Close dialog · minimize Pomodoro"], ["?", "Show this list"]];
 
 function App({ store, user, accountMeta, notice, signOut }: { store: Store; user: User; accountMeta: AccountMeta; notice: string; signOut: () => Promise<void> }) {
   const { state } = store;
   const pomo = usePomodoro();
   const [route, setRoute] = useState<Route>({ page: "dashboard", param: null });
   const [wizard, setWizard] = useState<{ date?: string } | null>(null);
+  const [logger, setLogger] = useState(false);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [more, setMore] = useState(false);
   const [help, setHelp] = useState(false);
@@ -106,6 +108,11 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
     setWizard(null);
     toast({ title: "Study block added", message: t.title, tone: "success", action: { label: "View planner", onClick: () => go("planner") } });
   };
+  const saveLogged = (t: Task) => {
+    store.addTask(t);
+    setLogger(false);
+    toast({ title: "Study session logged", message: `${t.title} · ${fmtMinutes(t.minutes)}`, tone: "success" });
+  };
   const openPomodoro = pomo.expand;
 
   // keyboard shortcuts (ignored while typing or when a dialog is open)
@@ -117,6 +124,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
     if (document.querySelector(".modal-backdrop,.pomo-screen,.overlay")) return;
     const k = e.key.toLowerCase();
     if (k === "n") { e.preventDefault(); addBlock(); }
+    else if (k === "l") { e.preventDefault(); setLogger(true); }
     else if (k === "p") { e.preventDefault(); openPomodoro(); }
     else if (k === "t") go("today");
     else if (k === "d") go("dashboard");
@@ -175,7 +183,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
             {notice && <div className="account-notice" role="status">{notice}</div>}
             {store.syncError && <SyncNotice message={store.syncError} />}
             {accountMeta.deletionRequestedAt && <div className="account-notice warning" role="status">Account deletion is scheduled. Sign out and sign back in within 30 days to automatically restore your account. <button className="text-btn" onClick={() => void signOut()}>Sign out</button></div>}
-            {route.page === "dashboard" && <Dashboard store={store} go={go} addBlock={() => addBlock()} onDelete={deleteTask} />}
+            {route.page === "dashboard" && <Dashboard store={store} go={go} addBlock={() => addBlock()} logStudy={() => setLogger(true)} onDelete={deleteTask} />}
             {route.page === "today" && <Today store={store} go={go} addBlock={() => addBlock()} onDelete={deleteTask} />}
             {route.page === "chapters" && <Chapters store={store} subject={subject} openSubject={(s) => go(`chapters/${s}`)} closeSubject={() => go("chapters")} />}
             {route.page === "calendar" && <CalendarPage store={store} addBlock={addBlock} onDelete={deleteTask} />}
@@ -218,6 +226,8 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
           </Modal>
         )}
         {wizard && <EventWizard initialDate={wizard.date} dayStartMinutes={state.dayStartMinutes} chapters={state.chapters} tasks={state.tasks} onClose={() => setWizard(null)} onSave={saveTask} />}
+        {logger && <EventWizard mode="log" dayStartMinutes={state.dayStartMinutes} chapters={state.chapters} tasks={state.tasks} onClose={() => setLogger(false)} onSave={saveLogged} />}
+        <StartReminder tasks={state.tasks} uid={user.uid} />
         {pomo.fullscreen && <PomodoroScreen tasks={state.tasks} />}
 
         <div className="toasts" role="status" aria-live="polite">

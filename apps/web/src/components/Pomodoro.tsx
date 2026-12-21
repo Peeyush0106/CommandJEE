@@ -14,17 +14,21 @@ export const PRESETS = [
 export const PHASE_LABEL: Record<Phase, string> = { focus: "Focus", short: "Short break", long: "Long break" };
 export const PHASE_COLORS: Record<Phase, [string, string]> = { focus: ["#00e5ff", "#9a63ff"], short: ["#3dffb5", "#00c8ff"], long: ["#ff4fd8", "#ffb347"] };
 const PHASE_HUES: Record<Phase, [number, number]> = { focus: [185, 275], short: [140, 195], long: [295, 345] };
+void PHASE_HUES;
 
-type Saved = { active: boolean; phase: Phase; running: boolean; remaining: number; cycles: number; presetId: string; taskId: string | null; taskTitle: string | null; endAt: number | null };
+/** `customFocus` (minutes) overrides the focus length for the current round only, e.g. a scheduled block's remaining time. */
+type Saved = { active: boolean; phase: Phase; running: boolean; remaining: number; cycles: number; presetId: string; taskId: string | null; taskTitle: string | null; endAt: number | null; customFocus: number | null };
 const KEY = "commandjee.pomodoro.v1";
 const presetOf = (id: string) => PRESETS.find((p) => p.id === id) ?? PRESETS[0];
-const secondsFor = (phase: Phase, presetId: string, defaultFocusMinutes = 25) =>
-  (phase === "focus" && presetId === "classic" ? defaultFocusMinutes : presetOf(presetId)[phase]) * 60;
-const idle = (presetId = "classic", defaultFocusMinutes = 25): Saved => ({ active: false, phase: "focus", running: false, remaining: secondsFor("focus", presetId, defaultFocusMinutes), cycles: 0, presetId, taskId: null, taskTitle: null, endAt: null });
+const secondsFor = (phase: Phase, presetId: string, defaultFocusMinutes = 25, customFocus: number | null = null) =>
+  (phase === "focus" && customFocus ? customFocus
+    : phase === "focus" && presetId === "classic" ? defaultFocusMinutes
+    : presetOf(presetId)[phase]) * 60;
+const idle = (presetId = "classic", defaultFocusMinutes = 25): Saved => ({ active: false, phase: "focus", running: false, remaining: secondsFor("focus", presetId, defaultFocusMinutes), cycles: 0, presetId, taskId: null, taskTitle: null, endAt: null, customFocus: null });
 
 export type PomodoroApi = Saved & {
   fullscreen: boolean; total: number; progress: number; defaultFocusMinutes: number;
-  start: (task?: { id: string; title: string } | null) => void;
+  start: (task?: { id: string; title: string } | null, focusMinutes?: number) => void;
   toggle: () => void; skip: () => void; stop: () => void;
   minimize: () => void; expand: () => void; setPreset: (id: string) => void;
 };
@@ -63,7 +67,7 @@ export function PomodoroProvider({ children, onFocusComplete, defaultFocusMinute
     try {
       const raw = localStorage.getItem(storageKey);
       if (!raw) return;
-      const v = JSON.parse(raw) as Saved;
+      const v = { customFocus: null, ...(JSON.parse(raw) as Partial<Saved>) } as Saved;
       if (!v.active) return;
       if (v.running && v.endAt) { endAt.current = v.endAt; v.remaining = Math.max(0, Math.ceil((v.endAt - Date.now()) / 1000)); }
       setS(v);
@@ -72,7 +76,7 @@ export function PomodoroProvider({ children, onFocusComplete, defaultFocusMinute
   useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify({ ...s, endAt: endAt.current })); } catch { /* ignore */ } }, [s, storageKey]);
 
   const enter = useCallback((phase: Phase, base: Saved, run: boolean): Saved => {
-    const remaining = secondsFor(phase, base.presetId, defaultFocusMinutes);
+    const remaining = secondsFor(phase, base.presetId, defaultFocusMinutes, base.customFocus);
     endAt.current = run ? Date.now() + remaining * 1000 : null;
     return { ...base, phase, remaining, running: run, endAt: endAt.current };
   }, [defaultFocusMinutes]);
@@ -82,9 +86,10 @@ export function PomodoroProvider({ children, onFocusComplete, defaultFocusMinute
     const preset = presetOf(cur.presetId);
     beep();
     if (cur.phase === "focus") {
-      cbRef.current(cur.presetId === "classic" ? defaultFocusMinutes : preset.focus, cur.taskId);
+      cbRef.current(cur.customFocus ?? (cur.presetId === "classic" ? defaultFocusMinutes : preset.focus), cur.taskId);
       const cycles = cur.cycles + 1;
-      setS(enter(cycles % preset.every === 0 ? "long" : "short", { ...cur, cycles }, true));
+      // The custom length applies to this round only; breaks and later rounds use the preset.
+      setS(enter(cycles % preset.every === 0 ? "long" : "short", { ...cur, cycles, customFocus: null }, true));
     } else {
       setS(enter("focus", cur, true));
     }
@@ -101,7 +106,7 @@ export function PomodoroProvider({ children, onFocusComplete, defaultFocusMinute
     return () => clearInterval(id);
   }, [s.running, complete]);
 
-  const total = secondsFor(s.phase, s.presetId, defaultFocusMinutes);
+  const total = secondsFor(s.phase, s.presetId, defaultFocusMinutes, s.customFocus);
   const progress = Math.min(1, Math.max(0, 1 - s.remaining / total));
 
   useEffect(() => {
@@ -126,14 +131,17 @@ export function PomodoroProvider({ children, onFocusComplete, defaultFocusMinute
 
   const api = useMemo<PomodoroApi>(() => ({
     ...s, fullscreen, total, progress, defaultFocusMinutes,
-    start: (task) => { setS((p) => enter("focus", { ...p, active: true, taskId: task?.id ?? null, taskTitle: task?.title ?? null }, true)); enterFs(); },
+    start: (task, focusMinutes) => {
+      setS((p) => enter("focus", { ...p, active: true, taskId: task?.id ?? null, taskTitle: task?.title ?? null, customFocus: focusMinutes && focusMinutes > 0 ? focusMinutes : null }, true));
+      enterFs();
+    },
     toggle: () => setS((p) => {
       if (!p.active) return enter("focus", { ...p, active: true }, true);
       if (p.running) { endAt.current = null; return { ...p, running: false, endAt: null }; }
       endAt.current = Date.now() + p.remaining * 1000; return { ...p, running: true, endAt: endAt.current };
     }),
     skip: () => { const cur = sRef.current; const preset = presetOf(cur.presetId);
-      if (cur.phase === "focus") { const cycles = cur.cycles + 1; setS(enter(cycles % preset.every === 0 ? "long" : "short", { ...cur, cycles }, cur.running)); }
+      if (cur.phase === "focus") { const cycles = cur.cycles + 1; setS(enter(cycles % preset.every === 0 ? "long" : "short", { ...cur, cycles, customFocus: null }, cur.running)); }
       else setS(enter("focus", cur, cur.running)); },
     stop: () => { endAt.current = null; setS(idle(sRef.current.presetId, defaultFocusMinutes)); leaveFs(); },
     minimize: leaveFs, expand: enterFs,
@@ -252,7 +260,7 @@ export function PomodoroScreen({ tasks }: { tasks: Task[] }) {
           <svg viewBox="0 0 400 400" aria-hidden>
             <defs>
               <linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={c1} /><stop offset="1" stopColor={c2} /></linearGradient>
-              
+
             </defs>
             <g className="pomo-ticks">{Array.from({ length: 60 }, (_, i) => <line key={i} x1="200" y1="8" x2="200" y2={i % 5 === 0 ? 24 : 16} stroke="url(#pg)" strokeWidth={i % 5 === 0 ? 2.5 : 1.2} opacity={i % 5 === 0 ? 0.9 : 0.45} transform={`rotate(${i * 6} 200 200)`} />)}</g>
             <circle className="pomo-dash" cx="200" cy="200" r="188" fill="none" stroke="url(#pg)" strokeWidth="1" strokeDasharray="2 10" opacity=".5" />

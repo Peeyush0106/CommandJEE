@@ -10,6 +10,8 @@ export type TaskItem = { subject: string; chapter: string; tasks: string[]; done
 export type Task = {
   id: string; title: string; subject: string; chapter: string; date: string; time: string; minutes: number;
   kind: TaskKind; done: boolean; items?: TaskItem[]; dayOffsetMinutes?: number;
+  /** True when created through the study logger (a past session, already done). */
+  logged?: boolean;
 };
 export type Mock = { id: string; name: string; date: string; p: number; c: number; m: number; notes: string };
 export type FocusEntry = { id: string; date: string; minutes: number; taskId?: string; at: number };

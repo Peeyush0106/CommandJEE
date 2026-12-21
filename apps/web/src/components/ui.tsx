@@ -10,7 +10,7 @@ export const ToastContext = createContext<(t: ToastInput) => void>(() => {});
 export const useToast = () => useContext(ToastContext);
 
 /* ───────── Modal ───────── */
-export function Modal({ title, onClose, children, size = "md", footer }: { title: string; onClose: () => void; children: ReactNode; size?: "sm" | "md" | "lg"; footer?: ReactNode }) {
+export function Modal({ title, onClose, children, size = "md", footer, className = "" }: { title: string; onClose: () => void; children: ReactNode; size?: "sm" | "md" | "lg"; footer?: ReactNode; className?: string }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const panel = useRef<HTMLDivElement>(null);
@@ -29,7 +29,7 @@ export function Modal({ title, onClose, children, size = "md", footer }: { title
   }, []);
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`modal-backdrop ${className}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={panel} tabIndex={-1} className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="modal-head">
           <h2>{title}</h2>

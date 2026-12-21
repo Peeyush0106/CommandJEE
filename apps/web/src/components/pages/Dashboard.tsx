@@ -1,11 +1,11 @@
 "use client";
 import { type CSSProperties } from "react";
-import { Activity, AlertTriangle, ArrowRight, CalendarPlus, Clock3, GraduationCap, RefreshCw, Siren, Target } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, CalendarPlus, Clock3, GraduationCap, NotebookPen, RefreshCw, Siren, Target } from "lucide-react";
 import { CardHead, Donut, EmptyState, PriorityBadge, Progress } from "../ui";
 import TaskRow from "../TaskRow";
 import { useNow } from "../Now";
 import { COUNTED_KINDS, PRIORITIES, STATUSES, SUBJECTS, SUBJECT_COLOR, SUBJECT_SHORT } from "../../lib/constants";
-import { addDays, fmtDate, fmtMinutes, logicalDateAt, tasksByLogicalDay, tasksForLogicalDay, toISO } from "../../lib/date";
+import { addDays, fmtDate, fmtMinutes, logicalDateAt, tasksByLogicalDay, tasksForLogicalDay } from "../../lib/date";
 import { studiedOn } from "../../lib/stats";
 import type { Store } from "../../lib/store";
 
@@ -22,7 +22,7 @@ function Item({ icon, title, count, to, lines, empty, go }: { icon: React.ReactN
   );
 }
 
-export default function Dashboard({ store, go, addBlock, onDelete }: { store: Store; go: (p: string) => void; addBlock: () => void; onDelete: (id: string) => void }) {
+export default function Dashboard({ store, go, addBlock, logStudy, onDelete }: { store: Store; go: (p: string) => void; addBlock: () => void; logStudy: () => void; onDelete: (id: string) => void }) {
   const { state } = store;
   const { chapters, tasks, mocks } = state;
   const now = useNow();
@@ -85,10 +85,11 @@ export default function Dashboard({ store, go, addBlock, onDelete }: { store: St
           <div className="focus-col">
             <div className="focus-sub">Today's schedule</div>
             {todayTasks.length ? (
-              <div className="list">{todayTasks.map((t) => <TaskRow key={t.id} t={t} store={store} onDelete={onDelete} siblings={todayTasks} />)}</div>
+              <div className="list task-scroll">{todayTasks.map((t) => <TaskRow key={t.id} t={t} store={store} onDelete={onDelete} siblings={todayTasks} />)}</div>
             ) : (
               <EmptyState title="Nothing planned for today">Add a study block to get your day moving.</EmptyState>
             )}
+            <button className="btn block logger-btn" onClick={logStudy}><NotebookPen size={15} /> Log past study</button>
           </div>
           <div className="focus-col">
             <div className="focus-sub">Priority details</div>
@@ -141,7 +142,7 @@ export default function Dashboard({ store, go, addBlock, onDelete }: { store: St
         </section>
 
         <section className="card">
-          <CardHead title="Study time · last 7 days" sub="Completed study, revision and mock blocks" right={<span className="badge">{fmtMinutes(weekTotal)} total</span>} />
+          <CardHead title="Study time · last 7 days" sub="Completed study, revision and mock blocks, plus Pomodoro focus" right={<span className="badge">{fmtMinutes(weekTotal)} total</span>} />
           <div className="mini-stats">
             <div><b>{(weekTotal / 7 / 60).toFixed(1)}h</b><span>Daily average</span></div>
             <div><b>{state.targetHours}h</b><span>Daily target</span></div>

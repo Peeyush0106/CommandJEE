@@ -60,7 +60,8 @@ export const minutesOfDay = (d: Date) => d.getHours() * 60 + d.getMinutes() + d.
 type Timed = { date: string; time: string; minutes: number; done: boolean };
 type DayTimed = Timed & { id: string; dayOffsetMinutes?: number };
 
-function localStart(date: string, time: string) {
+/** Local Date for a stored date + HH:MM time. */
+export function localStart(date: string, time: string) {
   const [hours, minutes] = time.split(":").map(Number);
   const start = fromISO(date);
   start.setHours(hours || 0, minutes || 0, 0, 0);

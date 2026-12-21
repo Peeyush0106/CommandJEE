@@ -4,8 +4,9 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, BookOpen, Check, GraduationCap, Presentation, RefreshCw, Search, Timer, X } from "lucide-react";
 import type { Chapter, Subject } from "@commandjee/shared";
 import { Modal, Segmented } from "./ui";
+import { useNow } from "./Now";
 import { STATUS_LABEL, SUBJECTS, SUBJECT_SHORT, type TaskKind } from "../lib/constants";
-import { addDays, endTime, fmtDate, fmtMinutes, fromISO, fromMinutes, logicalDateAt, tasksForLogicalDay, toMinutes } from "../lib/date";
+import { addDays, endTime, fmtDate, fmtMinutes, fromISO, fromMinutes, localStart, logicalDateAt, pad, tasksForLogicalDay, toMinutes } from "../lib/date";
 import type { Task } from "../lib/store";
 
 type Block = { subject: Subject; chapter: string; tasks: string[] };
@@ -40,18 +41,30 @@ export function suggestTime(tasks: Task[], date: string, dayStartMinutes = 0) {
   return fromMinutes(dayStartMinutes + Math.min(candidate, (21 * 60 + 30 - dayStartMinutes + 1440) % 1440));
 }
 
-export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters, tasks, onClose, onSave }: {
+/** Latest 5-minute-aligned start that makes a session of `minutes` end no later than now. */
+function pastSlot(minutes: number, dayStartMinutes: number) {
+  const start = new Date(Date.now() - minutes * 60_000);
+  start.setMinutes(Math.floor(start.getMinutes() / 5) * 5, 0, 0);
+  return { date: logicalDateAt(start, dayStartMinutes), time: `${pad(start.getHours())}:${pad(start.getMinutes())}` };
+}
+
+export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters, tasks, onClose, onSave, mode = "plan" }: {
   initialDate?: string; dayStartMinutes?: number; chapters: Chapter[]; tasks: Task[]; onClose: () => void; onSave: (t: Task) => void;
+  /** "log" records a past session: only past times are accepted and the block is saved as done. */
+  mode?: "plan" | "log";
 }) {
+  const log = mode === "log";
+  const now = useNow();
   const startDate = initialDate ?? logicalDateAt(new Date(), dayStartMinutes);
+  const [initialSlot] = useState(() => (log ? pastSlot(90, dayStartMinutes) : null));
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [type, setType] = useState<TaskKind>("study");
   const [subject, setSubject] = useState<Subject>("Physics");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [blocks, setBlocks] = useState<Block[]>([]);
-  const [date, setDate] = useState(startDate);
-  const [time, setTime] = useState(() => suggestTime(tasks, startDate, dayStartMinutes));
+  const [date, setDate] = useState(initialSlot?.date ?? startDate);
+  const [time, setTime] = useState(() => initialSlot?.time ?? suggestTime(tasks, startDate, dayStartMinutes));
   const [minutes, setMinutes] = useState(90);
   const [custom, setCustom] = useState(false);
   const [customH, setCustomH] = useState(1);
@@ -125,6 +138,17 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
   const shownTitle = title ?? autoTitle;
   const duration = custom ? Math.max(5, customH * 60 + customM) : minutes;
 
+  /** Real start moment (times before the day boundary belong to the next calendar date). */
+  const startAt = useMemo(
+    () => localStart(toMinutes(time) < dayStartMinutes ? addDays(date, 1) : date, time),
+    [date, time, dayStartMinutes],
+  );
+  const tooLate = log && startAt.getTime() + duration * 60_000 > now.getTime();
+  const pickDuration = (n: number) => {
+    setCustom(false); setMinutes(n);
+    if (log && startAt.getTime() + n * 60_000 > Date.now()) { const s = pastSlot(n, dayStartMinutes); setDate(s.date); setTime(s.time); }
+  };
+
   const conflicts = useMemo(() => {
     const actualDate = toMinutes(time) < dayStartMinutes ? addDays(date, 1) : date;
     const start = fromISO(actualDate);
@@ -140,16 +164,25 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
     });
   }, [tasks, date, time, duration, dayStartMinutes]);
 
-  const goSchedule = () => { setOpen(false); setMinutes(estimate(blocks)); setCustom(false); setStep(3); };
+  const goSchedule = () => {
+    setOpen(false);
+    const m = estimate(blocks);
+    setMinutes(m); setCustom(false);
+    if (log) { const s = pastSlot(m, dayStartMinutes); setDate(s.date); setTime(s.time); }
+    setStep(3);
+  };
   const save = () => {
+    if (tooLate) return;
     const task: Task = {
       id: makeId(),
       title: shownTitle.trim() || autoTitle,
       subject: blocks.length === 0 ? "General" : new Set(blocks.map((b) => b.subject)).size === 1 ? blocks[0].subject : "Mixed",
       chapter: blocks.map((b) => b.chapter).join(" + "),
       date: toMinutes(time) < dayStartMinutes ? addDays(date, 1) : date,
-      time, minutes: duration, kind: type, done: false,
-      items: blocks.length ? blocks.map((b) => ({ ...b, done: false })) : undefined,
+      time, minutes: duration, kind: type, done: log,
+      // Firestore rejects undefined values, so optional fields are only added when present.
+      ...(log ? { logged: true } : {}),
+      ...(blocks.length ? { items: blocks.map((b) => ({ ...b, done: log })) } : {}),
     };
     onSave(task);
   };
@@ -164,13 +197,13 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
     ) : step === 3 ? (
       <>
         <button className="btn" onClick={() => setStep(2)}>Back</button>
-        <button className="btn primary" onClick={save}><Check size={15} /> Add to planner</button>
+        <button className="btn primary" disabled={tooLate} onClick={save}><Check size={15} /> {log ? "Log session" : "Add to planner"}</button>
       </>
     ) : undefined;
 
   return (
-    <Modal title="Add to your planner" size="lg" onClose={onClose} footer={footer}>
-      <div className="wiz-date"><span>Planning for</span><b>{fmtDate(date, { weekday: "long", day: "numeric", month: "long" })}</b></div>
+    <Modal title={log ? "Log past study" : "Add to your planner"} size="lg" onClose={onClose} footer={footer}>
+      <div className="wiz-date"><span>{log ? "Logging for" : "Planning for"}</span><b>{fmtDate(date, { weekday: "long", day: "numeric", month: "long" })}</b></div>
       <ol className="steps" aria-label="Progress">
         {stepNames.map((n, i) => (
           <li key={n} className={step === i + 1 ? "current" : step > i + 1 ? "done" : ""}>
@@ -181,7 +214,7 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
 
       {step === 1 && (
         <div className="wiz">
-          <h3>What are you planning?</h3>
+          <h3>{log ? "What did you work on?" : "What are you planning?"}</h3>
           <p className="muted">Pick a type — you can add chapters and set the time next.</p>
           <div className="type-grid">
             {TYPES.map(({ id, label, desc, Icon }) => (
@@ -206,7 +239,6 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
                 ref={inputRef} value={query} placeholder={`Search ${SUBJECT_SHORT[subject]} chapters…`} aria-label="Search chapters"
                 onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
                 onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
-               
               />
               {query && <button className="icon-btn" aria-label="Clear search" onClick={() => { setQuery(""); inputRef.current?.focus(); }}><X size={15} /></button>}
             </div>
@@ -258,18 +290,25 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
 
       {step === 3 && (
         <div className="wiz">
-          <h3>When should it happen?</h3>
-          <p className="muted">The start time is suggested from your existing blocks — adjust freely.</p>
+          <h3>{log ? "When did you study?" : "When should it happen?"}</h3>
+          <p className="muted">{log ? "Only times that have already passed are accepted. This session counts toward the studied hours of its day." : "The start time is suggested from your existing blocks — adjust freely."}</p>
           <div className="form-grid">
             <div><label className="label" htmlFor="ev-date">Date</label>
-              <input id="ev-date" className="field" type="date" value={date} onChange={(e) => { setDate(e.target.value); setTime(suggestTime(tasks, e.target.value, dayStartMinutes)); }} /></div>
+              <input id="ev-date" className="field" type="date" value={date} max={log ? logicalDateAt(now, dayStartMinutes) : undefined}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  setDate(v);
+                  if (log) { const s = pastSlot(duration, dayStartMinutes); if (v === s.date) setTime(s.time); }
+                  else setTime(suggestTime(tasks, v, dayStartMinutes));
+                }} /></div>
             <div><label className="label" htmlFor="ev-time">Start time</label>
               <input id="ev-time" className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></div>
             <div className="span">
               <label className="label">Duration</label>
               <div className="chips">
                 {DURATIONS.map((n) => (
-                  <button key={n} type="button" className={`chip ${!custom && minutes === n ? "on" : ""}`} onClick={() => { setCustom(false); setMinutes(n); }}>{fmtMinutes(n)}</button>
+                  <button key={n} type="button" className={`chip ${!custom && minutes === n ? "on" : ""}`} onClick={() => pickDuration(n)}>{fmtMinutes(n)}</button>
                 ))}
                 <button type="button" className={`chip ${custom ? "on" : ""}`} onClick={() => setCustom(true)}>Custom</button>
               </div>
@@ -290,6 +329,10 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
             <span>{time} – {endTime(time, duration)}</span>
             <span>{fmtMinutes(duration)}</span>
           </div>
+          {tooLate && (
+            <div className="warn" role="alert"><AlertTriangle size={16} />
+              <span>A logged session must already be over. Choose an earlier start or a shorter duration.</span></div>
+          )}
           {conflicts.length > 0 && (
             <div className="warn" role="status"><AlertTriangle size={16} />
               <span>Overlaps with {conflicts.map((c) => `“${c.title}” (${c.time})`).join(", ")}. You can still save it.</span></div>

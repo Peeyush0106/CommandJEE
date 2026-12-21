@@ -1,0 +1,9 @@
+/* Study logger, scrolling schedule list and start-time reminder.
+   Imported after globals.css in layout.tsx. */
+.task-scroll { max-height: 300px; overflow-y: auto; padding-right: 6px; overscroll-behavior: contain; scrollbar-width: thin; }
+.task-scroll .row-item.task-row.live { margin: 4px 0; } /* negative margins would be clipped by the scroller */
+.logger-btn { margin-top: 12px; border-style: dashed; }
+
+.modal-backdrop.top-layer { z-index: 400; } /* above the full-screen Pomodoro (z-index 300) */
+.reminder { display: flex; gap: 14px; align-items: flex-start; }
+.reminder-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }

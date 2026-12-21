@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "flag-icons/css/flag-icons.min.css";
 import "./globals.css";
+import "./logger.css";
 
 export const metadata: Metadata = { title: "CommandJEE", description: "Your JEE preparation command centre" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0b1020" };
