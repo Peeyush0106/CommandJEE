@@ -2,7 +2,7 @@
 import { Pause, Play, Timer } from "lucide-react";
 import { RollText, useNow } from "./Now";
 import { PHASE_COLORS, PHASE_LABEL, usePomodoro } from "./Pomodoro";
-import { currentTask, endTime, fmtMinutes, pad, taskProgress } from "../lib/date";
+import { currentTask, endTime, fmtMinutes, minutesToFocus, pad, taskProgress } from "../lib/date";
 import { KIND_COLOR } from "../lib/constants";
 import type { Task } from "../lib/store";
 
@@ -19,6 +19,7 @@ export default function Island({ tasks, openToday }: { tasks: Task[]; openToday:
   const [c1, c2] = PHASE_COLORS[p.phase];
   const mm = pad(Math.floor(p.remaining / 60)), ss = pad(p.remaining % 60);
   const R = 11, C = 2 * Math.PI * R;
+  const label = p.taskId ? "Task focus" : "Free focus";
 
   return (
     <div className={`island ${showTask && showPomo ? "split" : ""}`} role="region" aria-label="Live status">
@@ -32,7 +33,7 @@ export default function Island({ tasks, openToday }: { tasks: Task[]; openToday:
             </span>
           </button>
           {!showPomo && (
-            <button className="cap-btn" aria-label={`Start a pomodoro for ${live.title}`} title="Start pomodoro" onClick={() => p.start({ id: live.id, title: live.title })}><Timer size={15} /></button>
+            <button className="cap-btn" aria-label={`Start a pomodoro for ${live.title}`} title="Start pomodoro" onClick={() => p.start({ id: live.id, title: live.title }, minutesToFocus(live, now))}><Timer size={15} /></button>
           )}
           <span className="cap-progress"><i style={{ width: `${prog.frac * 100}%` }} /></span>
         </div>
@@ -47,10 +48,10 @@ export default function Island({ tasks, openToday }: { tasks: Task[]; openToday:
             </svg>
             <span className="cap-text">
               <b className="cap-time"><RollText text={`${mm}:${ss}`} /></b>
-              <small>{PHASE_LABEL[p.phase]}{!p.running ? " · paused" : ""}</small>
+              <small>{p.phase === "focus" ? label : PHASE_LABEL[p.phase]}{!p.running ? " · paused" : ""}</small>
             </span>
           </button>
-          <button className="cap-btn" aria-label={p.running ? "Pause" : "Resume"} onClick={p.toggle}>{p.running ? <Pause size={15} /> : <Play size={15} />}</button>
+          <button className="cap-btn" aria-label={p.running ? "Pause" : "Resume"} onClick={p.toggle} disabled={p.prompt?.kind === "task-time"}>{p.running ? <Pause size={15} /> : <Play size={15} />}</button>
         </div>
       )}
     </div>

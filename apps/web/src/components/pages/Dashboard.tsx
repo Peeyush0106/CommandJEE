@@ -6,7 +6,8 @@ import TaskRow from "../TaskRow";
 import { useNow } from "../Now";
 import { COUNTED_KINDS, PRIORITIES, STATUSES, SUBJECTS, SUBJECT_COLOR, SUBJECT_SHORT } from "../../lib/constants";
 import { addDays, fmtDate, fmtMinutes, logicalDateAt, tasksByLogicalDay, tasksForLogicalDay } from "../../lib/date";
-import { studiedOn } from "../../lib/stats";
+import { actualMinutes, focusByTask, studiedOn } from "../../lib/stats";
+import PaceCard from "../PaceCard";
 import type { Store } from "../../lib/store";
 
 function Item({ icon, title, count, to, lines, empty, go }: { icon: React.ReactNode; title: string; count: number; to: string; lines: string[]; empty: string; go: (p: string) => void }) {
@@ -42,12 +43,13 @@ export default function Dashboard({ store, go, addBlock, logStudy, onDelete }: {
   const pct = Math.round((mastered / Math.max(chapters.length, 1)) * 100);
   const inProgress = chapters.filter((c) => ["theory", "pyqs", "revision", "complete_weak"].includes(c.status)).length;
   const statusCounts = STATUSES.map((s) => ({ ...s, count: chapters.filter((c) => c.status === s.key).length }));
+  const byTask = focusByTask(state);
   const subjectStats = SUBJECTS.map((subject) => {
     const list = chapters.filter((c) => c.subject === subject);
     return {
       subject, total: list.length, mastered: list.filter((c) => c.status === "mastery").length,
       weak: list.filter((c) => c.status === "complete_weak").length, pending: list.filter((c) => c.status === "pending").length,
-      minutes: tasks.filter((t) => t.done && t.subject === subject && COUNTED_KINDS.includes(t.kind)).reduce((a, t) => a + t.minutes, 0),
+      minutes: tasks.filter((t) => t.subject === subject).reduce((a, t) => a + actualMinutes(state, t, byTask), 0),
     };
   });
   const trackedTotal = subjectStats.reduce((a, s) => a + s.minutes, 0);
@@ -158,8 +160,9 @@ export default function Dashboard({ store, go, addBlock, logStudy, onDelete }: {
               </div>
             ))}
           </div>
+          <PaceCard state={state} from={addDays(t0, -6)} to={t0} title="Last 7 days · planned vs actual" showEmpty />
           <div className="time-split">
-            <b>Tracked time by subject</b>
+            <b>Actual time by subject</b>
             {subjectStats.map((s) => (
               <div className="time-row" key={s.subject}>
                 <span>{SUBJECT_SHORT[s.subject]}</span>

@@ -7,3 +7,58 @@
 .modal-backdrop.top-layer { z-index: 400; } /* above the full-screen Pomodoro (z-index 300) */
 .reminder { display: flex; gap: 14px; align-items: flex-start; }
 .reminder-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+
+/* diagnostics consent */
+.consent-card { width: min(100%, 560px); }
+.consent-list { display: grid; gap: 6px; margin: 18px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel-2); font-size: 13px; line-height: 1.55; }
+.consent-list ul { margin: 0 0 8px; padding-left: 18px; color: var(--muted); }
+.consent-list li + li { margin-top: 5px; }
+.consent-list li b { color: var(--text); }
+.consent-check { align-items: flex-start; margin: 0 0 14px; color: var(--text); }
+.consent-check input { margin-top: 2px; }
+
+/* clickable calendar rows */
+.row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; margin: -4px 0; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer; transition: background-color .15s; }
+.row-main:hover { background: var(--panel-2); }
+.row-main:focus-visible { outline: 2px solid var(--accent); }
+.row-main b { display: flex; align-items: center; gap: 6px; }
+.row-edit-hint { color: var(--faint); opacity: 0; transition: opacity .15s; flex: none; }
+.row-main:hover .row-edit-hint, .row-main:focus-visible .row-edit-hint { opacity: 1; }
+.logged-tag { font-style: normal; color: var(--accent); font-weight: 650; }
+
+/* planned vs actual */
+.pace-card { display: grid; gap: 6px; margin: 14px 0 4px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--green) 40%, var(--line)); border-radius: var(--r-md); background: color-mix(in srgb, var(--green) 8%, var(--panel-2)); }
+.pace-card.over { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); background: color-mix(in srgb, var(--amber) 8%, var(--panel-2)); }
+.pace-card.idle { border-color: var(--line); background: var(--panel-2); }
+.pace-head { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.pace-line { font-size: 15px; line-height: 1.35; letter-spacing: -.01em; }
+.pace-bars { display: grid; gap: 8px; margin-top: 4px; }
+.pace-bars .time-row { grid-template-columns: 62px minmax(40px, 1fr) 78px; }
+
+/* extension slider (task time's up dialog) */
+.extend-slider { margin-top: 18px; }
+.extend-readout { display: flex; justify-content: center; margin-bottom: 6px; }
+.range-ticks { position: relative; height: 20px; margin: 4px 10px 0; font-size: 11.5px; color: var(--faint); }
+.range-ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.range-ticks span.on { color: var(--accent); font-weight: 650; }
+.extend-slider .preference-range { margin: 0; }
+
+/* pomodoro: session type, custom lengths, task checklist */
+.pomo-setup { display: grid; justify-items: center; gap: 10px; max-width: min(440px, 92vw); }
+.pomo-screen .segmented { background: rgba(8, 8, 24, .55); border-color: rgba(255, 255, 255, .16); }
+.pomo-screen .segmented button { color: rgba(255, 255, 255, .7); }
+.pomo-screen .segmented button.on { background: color-mix(in srgb, var(--n1) 30%, transparent); color: #fff; box-shadow: 0 0 12px color-mix(in srgb, var(--n1) 35%, transparent); }
+.pomo-pick { display: grid; gap: 6px; width: 100%; font-size: 12px; color: rgba(255, 255, 255, .6); text-align: left; }
+.pomo-pick .field { background: rgba(8, 8, 24, .6); border-color: rgba(255, 255, 255, .2); color: #fff; }
+.pomo-note { color: rgba(255, 255, 255, .55); font-size: 12px; text-align: center; }
+.pomo-custom { display: flex; gap: 14px; }
+.pomo-custom label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: rgba(255, 255, 255, .8); }
+.pomo-custom input { width: 70px; padding: 6px 8px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 8px; background: rgba(8, 8, 24, .6); color: #fff; text-align: center; }
+.pomo-task.free i { background: #2dd4bf; box-shadow: 0 0 10px #2dd4bf; }
+.pomo-checklist { display: grid; justify-items: center; gap: 8px; max-width: min(420px, 92vw); }
+.pomo-items { display: grid; gap: 6px; width: 100%; max-height: 22vh; overflow-y: auto; padding: 8px 10px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px; background: rgba(8, 8, 24, .55); }
+.pomo-items label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #fff; cursor: pointer; }
+.pomo-items label span { display: flex; flex-direction: column; } .pomo-items small { color: rgba(255, 255, 255, .55); font-size: 11.5px; }
+.pomo-items input[type="checkbox"] { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .4); }
+.pomo-lock { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: rgba(255, 255, 255, .5); }
+@media (max-height: 760px) { .pomo-ring { width: min(40vh, 70vw, 340px); } }

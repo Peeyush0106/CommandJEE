@@ -180,3 +180,21 @@ export function taskProgress(t: { date?: string; time: string; minutes: number }
     : minutesOfDay(now) - toMinutes(t.time);
   return { frac: Math.max(0, Math.min(1, elapsed / t.minutes)), left: Math.max(0, Math.ceil(t.minutes - elapsed)) };
 }
+
+/** Minutes to focus for a block: what is left if it is happening now, otherwise its full length (at least 5). */
+export function minutesToFocus(t: { date: string; time: string; minutes: number }, now: Date) {
+  const elapsed = (now.getTime() - localStart(t.date, t.time).getTime()) / 60_000;
+  const left = elapsed > 0 && elapsed < t.minutes ? t.minutes - elapsed : t.minutes;
+  return Math.max(5, Math.ceil(left));
+}
+
+/** "2 hr", "1 hr 34 mins", "45 mins". */
+export function fmtLong(min: number) {
+  const m = Math.max(0, Math.round(min));
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  const parts: string[] = [];
+  if (h) parts.push(`${h} hr`);
+  if (r || !h) parts.push(`${r} min${r === 1 ? "" : "s"}`);
+  return parts.join(" ");
+}

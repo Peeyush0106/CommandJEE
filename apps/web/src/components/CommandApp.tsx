@@ -3,10 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, CalendarClock, CalendarDays, CalendarPlus, ChartNoAxesCombined, CheckCircle2, Ellipsis, LayoutDashboard, ListTodo, RefreshCw, Settings as SettingsIcon, Sparkles, Timer, User as UserIcon, X } from "lucide-react";
 import type { Subject } from "@commandjee/shared";
 import { ConfirmDialog, Modal, SyncNotice, ToastContext, type ToastInput } from "./ui";
-import EventWizard from "./EventWizard";
+import EventWizard, { type LogPrefill } from "./EventWizard";
 import StartReminder from "./StartReminder";
+import ConsentGate from "./ConsentGate";
 import { CountdownChip, NowProvider, SidebarClock } from "./Now";
-import { PomodoroProvider, PomodoroScreen, usePomodoro } from "./Pomodoro";
+import { PomodoroProvider, PomodoroScreen, usePomodoro, type FocusRecord } from "./Pomodoro";
+import PomodoroFlow from "./PomodoroFlow";
 import Island from "./Island";
 import ProfileMenu from "./ProfileMenu";
 import Dashboard from "./pages/Dashboard";
@@ -54,13 +56,25 @@ const parseHash = (): Route => {
 };
 
 export default function CommandApp() {
-  return <NowProvider><AuthGate>{(authState) => <Shell {...authState} />}</AuthGate></NowProvider>;
+  return (
+    <NowProvider>
+      <AuthGate>{(authState) => (
+        <ConsentGate user={authState.user} accountMeta={authState.accountMeta} signOut={authState.signOut}>
+          <Shell {...authState} />
+        </ConsentGate>
+      )}</AuthGate>
+    </NowProvider>
+  );
 }
 
 function Shell({ user, accountMeta, notice, signOut }: { user: User; accountMeta: AccountMeta; notice: string; signOut: () => Promise<void> }) {
   const store = useStore(user.uid);
-  const onFocusComplete = useCallback((minutes: number, taskId: string | null) => {
-    store.addFocus({ id: Math.random().toString(36).slice(2, 10), date: logicalDateAt(new Date(), store.state.dayStartMinutes), minutes, ...(taskId ? { taskId } : {}), at: Date.now() });
+  const onFocusComplete = useCallback((e: FocusRecord) => {
+    // No undefined fields: Firestore rejects them.
+    store.addFocus({
+      id: e.id, date: logicalDateAt(new Date(e.at), store.state.dayStartMinutes), minutes: e.minutes, at: e.at, startedAt: e.at - e.minutes * 60_000,
+      ...(e.taskId ? { taskId: e.taskId } : {}), ...(e.title ? { title: e.title } : {}),
+    });
   }, [store.addFocus, store.state.dayStartMinutes]);
   if (!store.ready) return <div className="splash" aria-busy="true"><img className="logo-img lg" src="/logo.png" alt="CommandJEE" /></div>;
   if (!store.state.onboardingComplete) return <PomodoroProvider storageKey={`commandjee.pomodoro.v1.${user.uid}`} defaultFocusMinutes={store.state.pomodoroMinutes} onFocusComplete={onFocusComplete}><Onboarding store={store} uid={user.uid} /></PomodoroProvider>;
@@ -74,7 +88,8 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
   const pomo = usePomodoro();
   const [route, setRoute] = useState<Route>({ page: "dashboard", param: null });
   const [wizard, setWizard] = useState<{ date?: string } | null>(null);
-  const [logger, setLogger] = useState(false);
+  const [logger, setLogger] = useState<{ prefill?: LogPrefill } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [more, setMore] = useState(false);
   const [help, setHelp] = useState(false);
@@ -110,9 +125,18 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
   };
   const saveLogged = (t: Task) => {
     store.addTask(t);
-    setLogger(false);
+    if (logger?.prefill?.focusId) store.updateFocus(logger.prefill.focusId, { taskId: t.id });
+    setLogger(null);
     toast({ title: "Study session logged", message: `${t.title} · ${fmtMinutes(t.minutes)}`, tone: "success" });
   };
+  const editingTask = editingId ? state.tasks.find((t) => t.id === editingId) : undefined;
+  const saveEdited = (t: Task) => {
+    store.replaceTask(t);
+    setEditingId(null);
+    toast({ title: t.logged ? "Study log updated" : "Study block updated", message: t.title, tone: "success" });
+  };
+  const logFocus = (f: { id: string; minutes: number; at: number; startedAt?: number; title?: string }) =>
+    setLogger({ prefill: { startedAt: f.startedAt ?? f.at - f.minutes * 60_000, minutes: f.minutes, focusId: f.id, ...(f.title ? { title: f.title } : {}) } });
   const openPomodoro = pomo.expand;
 
   // keyboard shortcuts (ignored while typing or when a dialog is open)
@@ -124,7 +148,7 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
     if (document.querySelector(".modal-backdrop,.pomo-screen,.overlay")) return;
     const k = e.key.toLowerCase();
     if (k === "n") { e.preventDefault(); addBlock(); }
-    else if (k === "l") { e.preventDefault(); setLogger(true); }
+    else if (k === "l") { e.preventDefault(); setLogger({}); }
     else if (k === "p") { e.preventDefault(); openPomodoro(); }
     else if (k === "t") go("today");
     else if (k === "d") go("dashboard");
@@ -183,10 +207,10 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
             {notice && <div className="account-notice" role="status">{notice}</div>}
             {store.syncError && <SyncNotice message={store.syncError} />}
             {accountMeta.deletionRequestedAt && <div className="account-notice warning" role="status">Account deletion is scheduled. Sign out and sign back in within 30 days to automatically restore your account. <button className="text-btn" onClick={() => void signOut()}>Sign out</button></div>}
-            {route.page === "dashboard" && <Dashboard store={store} go={go} addBlock={() => addBlock()} logStudy={() => setLogger(true)} onDelete={deleteTask} />}
+            {route.page === "dashboard" && <Dashboard store={store} go={go} addBlock={() => addBlock()} logStudy={() => setLogger({})} onDelete={deleteTask} />}
             {route.page === "today" && <Today store={store} go={go} addBlock={() => addBlock()} onDelete={deleteTask} />}
             {route.page === "chapters" && <Chapters store={store} subject={subject} openSubject={(s) => go(`chapters/${s}`)} closeSubject={() => go("chapters")} />}
-            {route.page === "calendar" && <CalendarPage store={store} addBlock={addBlock} onDelete={deleteTask} />}
+            {route.page === "calendar" && <CalendarPage store={store} addBlock={addBlock} onDelete={deleteTask} onEdit={setEditingId} onLogFocus={logFocus} />}
             {route.page === "planner" && <Planner store={store} addBlock={() => addBlock()} onDelete={deleteTask} />}
             {route.page === "revisions" && <Revisions store={store} go={go} />}
             {route.page === "mocks" && <Mocks key={route.param ?? ""} store={store} autoOpen={route.param === "new"} />}
@@ -226,9 +250,11 @@ function App({ store, user, accountMeta, notice, signOut }: { store: Store; user
           </Modal>
         )}
         {wizard && <EventWizard initialDate={wizard.date} dayStartMinutes={state.dayStartMinutes} chapters={state.chapters} tasks={state.tasks} onClose={() => setWizard(null)} onSave={saveTask} />}
-        {logger && <EventWizard mode="log" dayStartMinutes={state.dayStartMinutes} chapters={state.chapters} tasks={state.tasks} onClose={() => setLogger(false)} onSave={saveLogged} />}
+        {logger && <EventWizard mode="log" prefill={logger.prefill} dayStartMinutes={state.dayStartMinutes} chapters={state.chapters} tasks={state.tasks} onClose={() => setLogger(null)} onSave={saveLogged} />}
+        {editingTask && <EventWizard key={editingTask.id} editing={editingTask} dayStartMinutes={state.dayStartMinutes} chapters={state.chapters} tasks={state.tasks} onClose={() => setEditingId(null)} onSave={saveEdited} />}
         <StartReminder tasks={state.tasks} uid={user.uid} />
-        {pomo.fullscreen && <PomodoroScreen tasks={state.tasks} />}
+        <PomodoroFlow store={store} toast={toast} onLogFocus={logFocus} />
+        {pomo.fullscreen && <PomodoroScreen store={store} />}
 
         <div className="toasts" role="status" aria-live="polite">
           {toasts.map((t) => (

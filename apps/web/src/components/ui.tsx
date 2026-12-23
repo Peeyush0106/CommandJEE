@@ -10,7 +10,7 @@ export const ToastContext = createContext<(t: ToastInput) => void>(() => {});
 export const useToast = () => useContext(ToastContext);
 
 /* ───────── Modal ───────── */
-export function Modal({ title, onClose, children, size = "md", footer, className = "" }: { title: string; onClose: () => void; children: ReactNode; size?: "sm" | "md" | "lg"; footer?: ReactNode; className?: string }) {
+export function Modal({ title, onClose, children, size = "md", footer, className = "", hideClose = false }: { title: string; onClose: () => void; children: ReactNode; size?: "sm" | "md" | "lg"; footer?: ReactNode; className?: string; hideClose?: boolean }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const panel = useRef<HTMLDivElement>(null);
@@ -33,7 +33,7 @@ export function Modal({ title, onClose, children, size = "md", footer, className
       <div ref={panel} tabIndex={-1} className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" aria-label="Close dialog" onClick={onClose}><X size={18} /></button>
+          {!hideClose && <button className="icon-btn" aria-label="Close dialog" onClick={onClose}><X size={18} /></button>}
         </header>
         <div className="modal-body">{children}</div>
         {footer && <footer className="modal-foot">{footer}</footer>}

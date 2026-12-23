@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { AlertTriangle, ArrowRight, CalendarPlus, CircleCheck, RefreshCw, Siren, Target, Timer, TrendingDown, TrendingUp } from "lucide-react";
 import { CardHead, Donut, EmptyState, Progress, Segmented } from "../ui";
 import TaskRow from "../TaskRow";
+import PaceCard from "../PaceCard";
 import { RollText, clockText, useCountdown, useNow } from "../Now";
 import { usePomodoro } from "../Pomodoro";
 import { COUNTED_KINDS, KIND_COLOR, KIND_LABEL, PRIORITIES, SUBJECTS, SUBJECT_COLOR, SUBJECT_SHORT, type TaskKind } from "../../lib/constants";
-import { addDays, classesForLogicalDay, currentTask, endTime, fmtDate, fmtMinutes, fromISO, fromMinutes, logicalDateAt, minutesOfDay, tasksByLogicalDay, tasksForLogicalDay, toISO, toMinutes } from "../../lib/date";
-import { streak, studiedOn } from "../../lib/stats";
+import { addDays, classesForLogicalDay, currentTask, endTime, fmtDate, fmtMinutes, fromISO, fromMinutes, logicalDateAt, minutesOfDay, minutesToFocus, tasksByLogicalDay, tasksForLogicalDay, toISO, toMinutes } from "../../lib/date";
+import { actualMinutes, focusByTask, streak, studiedOn } from "../../lib/stats";
 import type { Store, Task } from "../../lib/store";
 
 const HOUR = 56;
@@ -52,6 +53,7 @@ export default function Today({ store, go, addBlock, onDelete }: { store: Store;
   const live = currentTask(day, now);
   const next = day.find((t) => !t.done && (t.dayOffsetMinutes ?? dayOffset(toMinutes(t.time))) > nowOffset) ?? null;
 
+  const byTask = focusByTask(state);
   const planned = day.reduce((a, t) => a + t.minutes, 0);
   const doneMin = day.filter((t) => t.done).reduce((a, t) => a + t.minutes, 0);
   const studied = studiedOn(state, t0);
@@ -62,8 +64,9 @@ export default function Today({ store, go, addBlock, onDelete }: { store: Store;
   const avg7 = last7.reduce((a, b) => a + b, 0) / 7;
   const focusToday = focusLog.filter((f) => f.date === t0);
   const focusMin = focusToday.reduce((a, f) => a + f.minutes, 0);
+  const freeFocus = focusToday.filter((f) => !f.taskId);
   const minsLeftInDay = Math.max(0, 1440 - nowOffset);
-  const unscheduled = Math.max(0, target - studied - day.filter((t) => !t.done && COUNTED_KINDS.includes(t.kind)).reduce((a, t) => a + t.minutes, 0));
+  const unscheduled = Math.max(0, target - studied - day.filter((t) => !t.done && !byTask.has(t.id) && COUNTED_KINDS.includes(t.kind)).reduce((a, t) => a + t.minutes, 0));
 
   const events = day.filter((t) => t.kind === "mock" || t.kind === "coaching");
   const todaysMocks = mocks.filter((m) => m.date === t0);
@@ -73,7 +76,11 @@ export default function Today({ store, go, addBlock, onDelete }: { store: Store;
   const weak = chapters.filter((c) => c.status === "complete_weak").sort((a, b) => a.priority.localeCompare(b.priority));
   const upNext = chapters.filter((c) => c.priority === "P1" && c.status === "pending").slice(0, 3);
 
-  const bySubject = SUBJECTS.map((s) => ({ s, planned: day.filter((t) => t.subject === s).reduce((a, t) => a + t.minutes, 0), done: day.filter((t) => t.subject === s && t.done).reduce((a, t) => a + t.minutes, 0) }));
+  const bySubject = SUBJECTS.map((s) => ({
+    s,
+    planned: day.filter((t) => t.subject === s).reduce((a, t) => a + t.minutes, 0),
+    actual: day.filter((t) => t.subject === s).reduce((a, t) => a + actualMinutes(state, t, byTask), 0),
+  }));
   const byKind = (Object.keys(KIND_LABEL) as TaskKind[]).map((k) => ({ k, min: day.filter((t) => t.kind === k).reduce((a, t) => a + t.minutes, 0) })).filter((x) => x.min > 0);
 
   /* timeline range */
@@ -106,7 +113,7 @@ export default function Today({ store, go, addBlock, onDelete }: { store: Store;
         <div className="th-now">
           {live ? (
             <div className="now-card live"><span className="live-dot" /><div><small>Happening now</small><b>{live.title}</b><span>{live.time}–{endTime(live.time, live.minutes)}</span></div>
-              <button className="btn sm" onClick={() => (pomo.active ? pomo.expand() : pomo.start({ id: live.id, title: live.title }))}><Timer size={14} /> {pomo.active ? "Open timer" : "Pomodoro"}</button></div>
+              <button className="btn sm" onClick={() => (pomo.active ? pomo.expand() : pomo.start({ id: live.id, title: live.title }, minutesToFocus(live, now)))}><Timer size={14} /> {pomo.active ? "Open timer" : "Pomodoro"}</button></div>
           ) : next ? (
             <div className="now-card"><div><small>Up next</small><b>{next.title}</b><span>at {next.time} · in {fmtMinutes((next.dayOffsetMinutes ?? dayOffset(toMinutes(next.time))) - nowOffset)}</span></div></div>
           ) : (
@@ -180,27 +187,29 @@ export default function Today({ store, go, addBlock, onDelete }: { store: Store;
               {behind ? <TrendingDown size={16} /> : <TrendingUp size={16} />}
               {behind ? `Behind plan by ${fmtMinutes(behind)} — finish earlier blocks or reschedule.` : shouldBeDone ? "On track with today's plan." : "No blocks due yet."}
             </div>
+            <PaceCard state={state} from={t0} to={t0} title="Today · planned vs actual" />
             <div className="today-kv">
-              <div><span>Studied today</span><b>{fmtMinutes(studied)}</b></div>
+              <div><span>Studied today (actual)</span><b>{fmtMinutes(studied)}</b></div>
               <div><span>Last 7-day average</span><b>{fmtMinutes(avg7)}</b></div>
               <div><span>vs average</span><b className={studied >= avg7 ? "up" : "down"}>{studied >= avg7 ? "+" : "−"}{fmtMinutes(Math.abs(studied - avg7))}</b></div>
               <div><span>Still to plan for target</span><b>{fmtMinutes(unscheduled)}</b></div>
               <div><span>Study streak</span><b>{streak(state, t0)} day{streak(state, t0) === 1 ? "" : "s"}</b></div>
             </div>
             <div className="time-split">
-              <b>By subject (done / planned)</b>
-              {bySubject.map(({ s, planned: p, done }) => (
-                <div className="time-row" key={s}><span>{SUBJECT_SHORT[s]}</span><Progress value={p ? (done / p) * 100 : 0} color={SUBJECT_COLOR[s]} /><b>{fmtMinutes(done)}/{fmtMinutes(p)}</b></div>
+              <b>By subject (actual / planned)</b>
+              {bySubject.map(({ s, planned: p, actual }) => (
+                <div className="time-row" key={s}><span>{SUBJECT_SHORT[s]}</span><Progress value={p ? (actual / p) * 100 : 0} color={SUBJECT_COLOR[s]} /><b>{fmtMinutes(actual)}/{fmtMinutes(p)}</b></div>
               ))}
               {byKind.length > 0 && <div className="chips kinds">{byKind.map(({ k, min }) => <span key={k} className="chip on" style={{ "--k": KIND_COLOR[k] } as CSSProperties}><i className="dot" style={{ background: KIND_COLOR[k] }} />{KIND_LABEL[k]} {fmtMinutes(min)}</span>)}</div>}
             </div>
           </section>
 
           <section className="card">
-            <CardHead title="Focus sessions" sub="Pomodoros completed today" right={<button className="btn sm" onClick={() => (pomo.active ? pomo.expand() : pomo.start(live ? { id: live.id, title: live.title } : null))}><Timer size={14} /> {pomo.active ? "Open timer" : "Start"}</button>} />
+            <CardHead title="Focus sessions" sub="Pomodoro rounds completed today" right={<button className="btn sm" onClick={() => (pomo.active ? pomo.expand() : pomo.start(live ? { id: live.id, title: live.title } : null, live ? minutesToFocus(live, now) : undefined))}><Timer size={14} /> {pomo.active ? "Open timer" : "Start"}</button>} />
             <div className="today-kv">
-              <div><span>Sessions</span><b>{focusToday.length}</b></div>
+              <div><span>Rounds</span><b>{focusToday.length}</b></div>
               <div><span>Focused time</span><b>{fmtMinutes(focusMin)}</b></div>
+              <div><span>Task-linked · free</span><b>{focusToday.length - freeFocus.length} · {freeFocus.length}</b></div>
               <div><span>Timer</span><b>{pomo.active ? (pomo.running ? "Running" : "Paused") : "Idle"}</b></div>
             </div>
           </section>

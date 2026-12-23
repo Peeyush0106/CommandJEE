@@ -48,28 +48,44 @@ function pastSlot(minutes: number, dayStartMinutes: number) {
   return { date: logicalDateAt(start, dayStartMinutes), time: `${pad(start.getHours())}:${pad(start.getMinutes())}` };
 }
 
-export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters, tasks, onClose, onSave, mode = "plan" }: {
+/** Pre-fills the logger from a finished focus session. */
+export type LogPrefill = { startedAt: number; minutes: number; title?: string; focusId?: string };
+function slotFromMs(ms: number, dayStartMinutes: number) {
+  const d = new Date(ms);
+  d.setSeconds(0, 0);
+  return { date: logicalDateAt(d, dayStartMinutes), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
+}
+
+export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters, tasks, onClose, onSave, mode = "plan", editing, prefill }: {
   initialDate?: string; dayStartMinutes?: number; chapters: Chapter[]; tasks: Task[]; onClose: () => void; onSave: (t: Task) => void;
   /** "log" records a past session: only past times are accepted and the block is saved as done. */
   mode?: "plan" | "log";
+  /** Edit an existing block or log: the type step is skipped and every field is pre-filled. */
+  editing?: Task;
+  /** Pre-fill the logger from a finished focus session. */
+  prefill?: LogPrefill;
 }) {
-  const log = mode === "log";
+  const log = editing ? !!editing.logged : mode === "log";
   const now = useNow();
   const startDate = initialDate ?? logicalDateAt(new Date(), dayStartMinutes);
-  const [initialSlot] = useState(() => (log ? pastSlot(90, dayStartMinutes) : null));
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [type, setType] = useState<TaskKind>("study");
+  const [initialSlot] = useState(() => editing
+    ? { date: logicalDateAt(localStart(editing.date, editing.time), dayStartMinutes), time: editing.time }
+    : prefill ? slotFromMs(prefill.startedAt, dayStartMinutes)
+    : log ? pastSlot(90, dayStartMinutes) : null);
+  const [step, setStep] = useState<1 | 2 | 3>(editing ? 2 : 1);
+  const [type, setType] = useState<TaskKind>(editing?.kind ?? "study");
+  const startMinutes = editing?.minutes ?? prefill?.minutes ?? null;
   const [subject, setSubject] = useState<Subject>("Physics");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [blocks, setBlocks] = useState<Block[]>([]);
+  const [blocks, setBlocks] = useState<Block[]>(() => (editing?.items ?? []).map((i) => ({ subject: i.subject as Subject, chapter: i.chapter, tasks: [...i.tasks] })));
   const [date, setDate] = useState(initialSlot?.date ?? startDate);
   const [time, setTime] = useState(() => initialSlot?.time ?? suggestTime(tasks, startDate, dayStartMinutes));
-  const [minutes, setMinutes] = useState(90);
-  const [custom, setCustom] = useState(false);
-  const [customH, setCustomH] = useState(1);
-  const [customM, setCustomM] = useState(15);
-  const [title, setTitle] = useState<string | null>(null);
+  const [minutes, setMinutes] = useState(startMinutes ?? 90);
+  const [custom, setCustom] = useState(startMinutes !== null && !DURATIONS.includes(startMinutes));
+  const [customH, setCustomH] = useState(startMinutes ? Math.floor(startMinutes / 60) : 1);
+  const [customM, setCustomM] = useState(startMinutes ? startMinutes % 60 : 15);
+  const [title, setTitle] = useState<string | null>(editing?.title ?? prefill?.title ?? null);
 
   /* ── chapter picker (rendered in a portal so it can extend past the dialog) ── */
   const inputRef = useRef<HTMLInputElement>(null);
@@ -156,58 +172,65 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
     start.setHours(hours || 0, minutes || 0, 0, 0);
     const end = start.getTime() + duration * 60_000;
     return tasks.filter((task) => {
+      if (editing && task.id === editing.id) return false;
       const taskStart = fromISO(task.date);
       const [taskHours, taskMinutes] = task.time.split(":").map(Number);
       taskStart.setHours(taskHours || 0, taskMinutes || 0, 0, 0);
       const taskEnd = taskStart.getTime() + task.minutes * 60_000;
       return start.getTime() < taskEnd && end > taskStart.getTime();
     });
-  }, [tasks, date, time, duration, dayStartMinutes]);
+  }, [tasks, date, time, duration, dayStartMinutes, editing]);
 
   const goSchedule = () => {
     setOpen(false);
-    const m = estimate(blocks);
-    setMinutes(m); setCustom(false);
-    if (log) { const s = pastSlot(m, dayStartMinutes); setDate(s.date); setTime(s.time); }
+    if (!editing && !prefill) {
+      const m = estimate(blocks);
+      setMinutes(m); setCustom(false);
+      if (log) { const s = pastSlot(m, dayStartMinutes); setDate(s.date); setTime(s.time); }
+    }
     setStep(3);
   };
   const save = () => {
     if (tooLate) return;
+    const prior = new Map((editing?.items ?? []).map((i) => [`${i.subject}|${i.chapter}`, !!i.done]));
+    // Firestore rejects undefined values, so optional fields are only added when present.
+    const items = blocks.map((b) => ({ ...b, done: editing ? (log ? true : prior.get(`${b.subject}|${b.chapter}`) ?? false) : log }));
     const task: Task = {
-      id: makeId(),
+      id: editing?.id ?? makeId(),
       title: shownTitle.trim() || autoTitle,
       subject: blocks.length === 0 ? "General" : new Set(blocks.map((b) => b.subject)).size === 1 ? blocks[0].subject : "Mixed",
       chapter: blocks.map((b) => b.chapter).join(" + "),
       date: toMinutes(time) < dayStartMinutes ? addDays(date, 1) : date,
-      time, minutes: duration, kind: type, done: log,
-      // Firestore rejects undefined values, so optional fields are only added when present.
+      time, minutes: duration, kind: type,
+      done: editing ? (items.length && !log ? items.every((i) => i.done) : editing.done) : log,
       ...(log ? { logged: true } : {}),
-      ...(blocks.length ? { items: blocks.map((b) => ({ ...b, done: log })) } : {}),
+      ...(items.length ? { items } : {}),
     };
     onSave(task);
   };
 
-  const stepNames = ["Type", "Chapters & tasks", "Schedule"];
+  const first = editing ? 2 : 1;
+  const stepNames = [...(editing ? [] : ["Type"]), "Chapters & tasks", log ? "Log" : "Schedule"];
   const footer =
     step === 2 ? (
       <>
-        <button className="btn" onClick={() => { setOpen(false); setStep(1); }}>Back</button>
-        <button className="btn primary" disabled={needsChapters && blocks.length === 0} onClick={goSchedule}>Continue to schedule</button>
+        {editing ? <span /> : <button className="btn" onClick={() => { setOpen(false); setStep(1); }}>Back</button>}
+        <button className="btn primary" disabled={!editing && needsChapters && blocks.length === 0} onClick={goSchedule}>{log ? "Continue to Log" : "Continue to schedule"}</button>
       </>
     ) : step === 3 ? (
       <>
         <button className="btn" onClick={() => setStep(2)}>Back</button>
-        <button className="btn primary" disabled={tooLate} onClick={save}><Check size={15} /> {log ? "Log session" : "Add to planner"}</button>
+        <button className="btn primary" disabled={tooLate} onClick={save}><Check size={15} /> {editing ? "Save changes" : log ? "Log session" : "Add to planner"}</button>
       </>
     ) : undefined;
 
   return (
-    <Modal title={log ? "Log past study" : "Add to your planner"} size="lg" onClose={onClose} footer={footer}>
+    <Modal title={editing ? (log ? "Edit study log" : "Edit study block") : log ? "Log past study" : "Add to your planner"} size="lg" onClose={onClose} footer={footer}>
       <div className="wiz-date"><span>{log ? "Logging for" : "Planning for"}</span><b>{fmtDate(date, { weekday: "long", day: "numeric", month: "long" })}</b></div>
       <ol className="steps" aria-label="Progress">
         {stepNames.map((n, i) => (
-          <li key={n} className={step === i + 1 ? "current" : step > i + 1 ? "done" : ""}>
-            <span>{step > i + 1 ? <Check size={13} /> : i + 1}</span>{n}
+          <li key={n} className={step === first + i ? "current" : step > first + i ? "done" : ""}>
+            <span>{step > first + i ? <Check size={13} /> : i + 1}</span>{n}
           </li>
         ))}
       </ol>
@@ -299,6 +322,7 @@ export default function EventWizard({ initialDate, dayStartMinutes = 0, chapters
                   const v = e.target.value;
                   if (!v) return;
                   setDate(v);
+                  if (editing) return; // keep the existing time
                   if (log) { const s = pastSlot(duration, dayStartMinutes); if (v === s.date) setTime(s.time); }
                   else setTime(suggestTime(tasks, v, dayStartMinutes));
                 }} /></div>

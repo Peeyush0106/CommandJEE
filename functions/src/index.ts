@@ -1,9 +1,10 @@
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 
-if (getApps().length === 0) initializeApp();
+if (getApps().length === 0) initializeApp({ storageBucket: "jee-command-2027.firebasestorage.app" });
 
 export const deleteUserAccount = onCall({ cors: true }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in with an administrator account.");
@@ -26,7 +27,9 @@ export const deleteUserAccount = onCall({ cors: true }, async (request) => {
 
   try {
     const firestore = getFirestore();
+    // Firestore (workspace, history and diagnostics), then every retained file in Storage.
     await firestore.recursiveDelete(firestore.doc(`users/${target.uid}`));
+    await getStorage().bucket().deleteFiles({ prefix: `users/${target.uid}/` });
     await getAuth().deleteUser(target.uid);
   } catch {
     throw new HttpsError("internal", "The account could not be fully deleted. Check server logs before retrying.");

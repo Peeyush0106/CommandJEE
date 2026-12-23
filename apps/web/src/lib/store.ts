@@ -14,7 +14,8 @@ export type Task = {
   logged?: boolean;
 };
 export type Mock = { id: string; name: string; date: string; p: number; c: number; m: number; notes: string };
-export type FocusEntry = { id: string; date: string; minutes: number; taskId?: string; at: number };
+/** One finished (or partial) focus round. No taskId = a free focus session. */
+export type FocusEntry = { id: string; date: string; minutes: number; taskId?: string; at: number; title?: string; startedAt?: number };
 export type Profile = { name: string; targetScore: string; studentClass: string; attempt: string; photoDataUrl: string; photoStoragePath: string; secondaryEmail: string; secondaryPhone: string };
 export type StudyClass = {
   id: string; title: string; subject: string; weekdays: number[]; time: string; minutes: number;
@@ -185,6 +186,9 @@ export function useStore(uid: string) {
     })), []);
   const removeTask = useCallback((id: string) => setState((s) => ({ ...s, tasks: s.tasks.filter((t) => t.id !== id) })), []);
   const restoreTask = useCallback((t: Task) => setState((s) => (s.tasks.some((x) => x.id === t.id) ? s : { ...s, tasks: [...s.tasks, t] })), []);
+  const replaceTask = useCallback((t: Task) => setState((s) => ({ ...s, tasks: s.tasks.map((x) => (x.id === t.id ? t : x)) })), []);
+  const completeTask = useCallback((id: string) =>
+    setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, done: true, ...(t.items ? { items: t.items.map((it) => ({ ...it, done: true })) } : {}) } : t)) })), []);
   const updateTask = useCallback((id: string, patch: Partial<Task>) =>
     setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) })), []);
   const addMock = useCallback((m: Mock) => setState((s) => ({ ...s, mocks: [...s.mocks, m] })), []);
@@ -197,6 +201,8 @@ export function useStore(uid: string) {
   const setRetainAboutYouHistory = useCallback((enabled: boolean) => setState((s) => ({ ...s, retainAboutYouHistory: enabled })), []);
   const setDayStartMinutes = useCallback((dayStartMinutes: number) => setState((s) => ({ ...s, dayStartMinutes: Math.max(0, Math.min(480, Math.round(dayStartMinutes / 30) * 30)) })), []);
   const addFocus = useCallback((e: FocusEntry) => setState((s) => ({ ...s, focusLog: [...s.focusLog, e] })), []);
+  const updateFocus = useCallback((id: string, patch: Partial<FocusEntry>) =>
+    setState((s) => ({ ...s, focusLog: s.focusLog.map((f) => (f.id === id ? { ...f, ...patch } : f)) })), []);
   const setProfile = useCallback((p: Partial<Profile>) => setState((s) => ({ ...s, profile: { ...s.profile, ...p } })), []);
   const completeOnboarding = useCallback(() => setState((s) => ({ ...s, onboardingComplete: true })), []);
   const addClass = useCallback((studyClass: StudyClass) => setState((s) => ({ ...s, classes: [...s.classes, studyClass] })), []);
@@ -205,6 +211,6 @@ export function useStore(uid: string) {
   const updateWeekStart = useCallback((weekStartsOn: State["weekStartsOn"]) => setState((s) => ({ ...s, weekStartsOn })), []);
   const setPomodoroMinutes = useCallback((pomodoroMinutes: number) => setState((s) => ({ ...s, pomodoroMinutes: Math.max(5, Math.min(120, pomodoroMinutes)) })), []);
 
-  return { state, ready, saveError, syncError, patchChapter, reorderChapters, addTask, updateTask, toggleTask, toggleTaskItem, removeTask, restoreTask, addMock, removeMock, restoreMock, setTheme, addFocus, setProfile, setExamDate, setTargetHours, setRetainReplacedProfilePhotos, setRetainAboutYouHistory, setDayStartMinutes, completeOnboarding, addClass, updateClass, removeClass, updateWeekStart, setPomodoroMinutes };
+  return { state, ready, saveError, syncError, patchChapter, reorderChapters, addTask, updateTask, toggleTask, toggleTaskItem, removeTask, restoreTask, addMock, removeMock, restoreMock, setTheme, addFocus, updateFocus, replaceTask, completeTask, setProfile, setExamDate, setTargetHours, setRetainReplacedProfilePhotos, setRetainAboutYouHistory, setDayStartMinutes, completeOnboarding, addClass, updateClass, removeClass, updateWeekStart, setPomodoroMinutes };
 }
 export type Store = ReturnType<typeof useStore>;

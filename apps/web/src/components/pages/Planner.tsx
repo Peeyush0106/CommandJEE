@@ -4,6 +4,7 @@ import { CalendarPlus, Trash2 } from "lucide-react";
 import { CardHead, EmptyState, Progress, Segmented } from "../ui";
 import { KIND_COLOR, KIND_LABEL, SUBJECT_SHORT } from "../../lib/constants";
 import { addDays, endTime, fmtDate, fmtMinutes, logicalDateAt, tasksByLogicalDay } from "../../lib/date";
+import { focusByTask, studiedOn } from "../../lib/stats";
 import { useNow } from "../Now";
 import type { Store, Task } from "../../lib/store";
 
@@ -15,6 +16,7 @@ export default function Planner({ store, addBlock, onDelete }: { store: Store; a
   const now = useNow();
   const t0 = logicalDateAt(now, dayStartMinutes);
   const byDay = tasksByLogicalDay(tasks, dayStartMinutes);
+  const byTask = focusByTask(store.state);
   const allDates = [...byDay.keys()];
   const dates = allDates.filter((date) => (view === "upcoming" ? date >= t0 : view === "past" ? date < t0 : true))
     .sort((a, b) => (view === "past" ? b.localeCompare(a) : a.localeCompare(b)));
@@ -34,16 +36,16 @@ export default function Planner({ store, addBlock, onDelete }: { store: Store; a
       {dates.map((d) => {
         const day = byDay.get(d) ?? [];
         const planned = day.reduce((a, t) => a + t.minutes, 0);
-        const done = day.filter((t) => t.done).reduce((a, t) => a + t.minutes, 0);
+        const studied = studiedOn(store.state, d);
         const rel = d === t0 ? "Today" : d === addDays(t0, 1) ? "Tomorrow" : null;
         return (
           <div className="day-group" key={d}>
             <div className="day-head">
               <div><b>{fmtDate(d)}</b>{rel && <span className={`badge ${rel === "Today" ? "accent" : ""}`}>{rel}</span>}</div>
-              <span className="muted small">{fmtMinutes(done)} done · {fmtMinutes(planned)} planned · target {targetHours}h</span>
+              <span className="muted small">{fmtMinutes(studied)} studied · {fmtMinutes(planned)} planned · target {targetHours}h</span>
             </div>
-            <Progress value={(done / Math.max(targetHours * 60, 1)) * 100} />
-            <div className="list">{day.map((t) => <PlannerRow key={t.id} t={t} store={store} onDelete={onDelete} />)}</div>
+            <Progress value={(studied / Math.max(targetHours * 60, 1)) * 100} />
+            <div className="list">{day.map((t) => <PlannerRow key={t.id} t={t} store={store} onDelete={onDelete} studied={byTask.get(t.id)} />)}</div>
           </div>
         );
       })}
@@ -51,14 +53,14 @@ export default function Planner({ store, addBlock, onDelete }: { store: Store; a
   );
 }
 
-function PlannerRow({ t, store, onDelete }: { t: Task; store: Store; onDelete: (id: string) => void }) {
+function PlannerRow({ t, store, onDelete, studied }: { t: Task; store: Store; onDelete: (id: string) => void; studied?: number }) {
   return (
     <div className="row-item top">
       <input type="checkbox" className="check" aria-label={`Mark “${t.title}” done`} checked={t.done} onChange={() => store.toggleTask(t.id)} />
       <span className="time">{t.time}<small>{endTime(t.time, t.minutes)}</small></span>
       <div className="grow">
         <b className={t.done ? "struck" : ""}>{t.title}</b>
-        <div className="muted small"><i className="dot" style={{ background: KIND_COLOR[t.kind] }} />{KIND_LABEL[t.kind]} · {SUBJECT_SHORT[t.subject] ?? t.subject} · {fmtMinutes(t.minutes)}</div>
+        <div className="muted small"><i className="dot" style={{ background: KIND_COLOR[t.kind] }} />{KIND_LABEL[t.kind]} · {SUBJECT_SHORT[t.subject] ?? t.subject} · {fmtMinutes(t.minutes)}{studied !== undefined && <> · studied <b>{fmtMinutes(studied)}</b></>}</div>
         {!!t.items?.length && (
           <div className="sub-checks">
             {t.items.map((it, i) => (

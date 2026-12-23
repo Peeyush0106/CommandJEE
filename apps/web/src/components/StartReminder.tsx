@@ -37,9 +37,11 @@ export default function StartReminder({ tasks, uid }: { tasks: Task[]; uid: stri
   }, [now, due, tasks, storeKey]);
 
   if (!due) return null;
+  const locked = pomo.active && !!pomo.taskId; // a task-linked timer cannot be replaced
   const end = localStart(due.date, due.time).getTime() + due.minutes * 60_000;
   const minutesLeft = (at: number) => Math.max(1, Math.ceil((end - at) / 60_000));
   const proceed = () => {
+    if (locked) return;
     pomo.start({ id: due.id, title: due.title }, minutesLeft(Date.now()));
     setDue(null);
   };
@@ -47,14 +49,14 @@ export default function StartReminder({ tasks, uid }: { tasks: Task[]; uid: stri
   return (
     <Modal title="Time to start" size="sm" className="top-layer" onClose={() => setDue(null)} footer={<>
       <button className="btn" onClick={() => setDue(null)}>Not now</button>
-      <button className="btn primary" onClick={proceed}>Ok, proceed</button>
+      <button className="btn primary" disabled={locked} onClick={proceed}>Ok, proceed</button>
     </>}>
       <div className="reminder">
         <span className="reminder-icon"><BellRing size={22} /></span>
         <p className="confirm-text">
           <b>{due.title}</b> is scheduled to start now ({due.time}–{endTime(due.time, due.minutes)}).
           Pressing <b>Ok, proceed</b> opens the Pomodoro timer set to {fmtMinutes(minutesLeft(now.getTime()))} of focus.
-          {pomo.active ? " This will replace the timer that's currently running." : ""}
+          {locked ? " A task-linked timer is still running, so finish that task first." : pomo.active ? " This will replace the timer that's currently running." : ""}
         </p>
       </div>
     </Modal>

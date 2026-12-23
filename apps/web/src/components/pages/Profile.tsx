@@ -5,11 +5,11 @@ import { CardHead, Segmented } from "../ui";
 import { useNow } from "../Now";
 import { COUNTED_KINDS } from "../../lib/constants";
 import { fmtMinutes, logicalDateAt } from "../../lib/date";
-import { streak } from "../../lib/stats";
+import { streak, totalStudied } from "../../lib/stats";
+import PaceCard from "../PaceCard";
 import ProfilePhotoEditor from "../ProfilePhotoEditor";
 import PhoneNumberInput from "../PhoneNumberInput";
 import { StudyTargetSlider } from "../StudyPreferenceSliders";
-import { clearAboutYouHistory, clearProfilePhotoHistory } from "../../lib/profilePhotoHistory";
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import type { Profile as ProfileData, Store } from "../../lib/store";
@@ -20,17 +20,13 @@ export default function Profile({ store, uid, go }: { store: Store; uid: string;
   const { state } = store;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileData>(state.profile);
-  const [photoHistoryBusy, setPhotoHistoryBusy] = useState(false);
-  const [photoHistoryError, setPhotoHistoryError] = useState("");
-  const [aboutHistoryBusy, setAboutHistoryBusy] = useState(false);
-  const [aboutHistoryError, setAboutHistoryError] = useState("");
   const [profileSaveError, setProfileSaveError] = useState("");
   const [profileSaving, setProfileSaving] = useState(false);
   useEffect(() => { if (!editing) setDraft(state.profile); }, [editing, state.profile]);
   const now = useNow();
   const t0 = logicalDateAt(now, state.dayStartMinutes);
   const done = state.tasks.filter((t) => t.done);
-  const studiedMin = done.filter((t) => COUNTED_KINDS.includes(t.kind)).reduce((a, t) => a + t.minutes, 0);
+  const studiedMin = totalStudied(state);
   const focusMin = state.focusLog.reduce((a, f) => a + f.minutes, 0);
   const best = state.mocks.length ? Math.max(...state.mocks.map((m) => m.p + m.c + m.m)) : null;
   const mastered = state.chapters.filter((c) => c.status === "mastery").length;
@@ -48,7 +44,8 @@ export default function Profile({ store, uid, go }: { store: Store; uid: string;
     const next = { name: draft.name, targetScore: draft.targetScore, studentClass: draft.studentClass, attempt: draft.attempt, secondaryEmail: draft.secondaryEmail, secondaryPhone: draft.secondaryPhone };
     const previous = { name: state.profile.name, targetScore: state.profile.targetScore, studentClass: state.profile.studentClass, attempt: state.profile.attempt, secondaryEmail: state.profile.secondaryEmail, secondaryPhone: state.profile.secondaryPhone };
     try {
-      if (state.retainAboutYouHistory && JSON.stringify(next) !== JSON.stringify(previous)) {
+      // The previous details are always kept (append-only) for app diagnostics.
+      if (JSON.stringify(next) !== JSON.stringify(previous)) {
         if (!db) throw new Error("Firestore is unavailable to save profile history.");
         await setDoc(doc(db, "users", uid, "profileHistory", crypto.randomUUID()), { ...previous, replacedAt: Date.now() });
       }
@@ -63,7 +60,7 @@ export default function Profile({ store, uid, go }: { store: Store; uid: string;
   return (
     <div className="stack">
       <section className="card profile-head">
-        <ProfilePhotoEditor uid={uid} name={state.profile.name} photoDataUrl={state.profile.photoDataUrl} photoStoragePath={state.profile.photoStoragePath} size="xl" showHint={false} stackActions retainPreviousPhoto={state.retainReplacedProfilePhotos} onSave={(photoDataUrl, photoStoragePath) => store.setProfile({ photoDataUrl, photoStoragePath })} />
+        <ProfilePhotoEditor uid={uid} name={state.profile.name} photoDataUrl={state.profile.photoDataUrl} photoStoragePath={state.profile.photoStoragePath} size="xl" showHint={false} stackActions onSave={(photoDataUrl, photoStoragePath) => store.setProfile({ photoDataUrl, photoStoragePath })} />
         <div className="grow">
           <div className="eyebrow">Your profile</div>
           <h2>{state.profile.name}</h2>
@@ -77,6 +74,8 @@ export default function Profile({ store, uid, go }: { store: Store; uid: string;
           <div className="card kpi static" key={label}><div className="kpi-top"><span>{label}</span><Icon size={16} /></div><div className="kpi-value sm">{value}</div></div>
         ))}
       </div>
+
+      <PaceCard state={state} title="All time · planned vs actual" showEmpty />
 
       <div className="grid2">
         <section className="card">
@@ -94,6 +93,7 @@ export default function Profile({ store, uid, go }: { store: Store; uid: string;
             <div><label className="label" htmlFor="p-class">Current class</label><select id="p-class" className="field" disabled={!editing} value={draft.studentClass} onChange={(e) => setDraft((current) => ({ ...current, studentClass: e.target.value }))}><option value="">Choose one</option><option>Class 11</option><option>Class 12</option><option>Dropper</option><option>Other</option></select></div>
             <div><label className="label" htmlFor="p-attempt">Exam attempt</label><select id="p-attempt" className="field" disabled={!editing} value={draft.attempt} onChange={(e) => setDraft((current) => ({ ...current, attempt: e.target.value }))}><option value="">Choose one</option><option>JEE Main</option><option>JEE Advanced</option><option>Both</option></select></div>
           </div>
+          <p className="muted small" style={{ marginTop: 14 }}>Previous profile details and pictures (originals and resized copies) are kept privately for app diagnostics, as agreed in the diagnostics consent.</p>
         </section>
         <section className="card">
           <CardHead title="Preferences" sub="Quick access — more in Settings" />
@@ -101,38 +101,6 @@ export default function Profile({ store, uid, go }: { store: Store; uid: string;
           <Segmented label="Theme" value={state.theme} onChange={store.setTheme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }]} />
           <label className="label" style={{ marginTop: 16 }} htmlFor="p-target">Daily study target</label>
           <StudyTargetSlider id="p-target" value={state.targetHours} onChange={store.setTargetHours} />
-          <label className="photo-history-option">
-            <input type="checkbox" checked={state.retainReplacedProfilePhotos} disabled={photoHistoryBusy} onChange={(event) => {
-              const enabled = event.target.checked;
-              setPhotoHistoryError("");
-              if (enabled) {
-                store.setRetainReplacedProfilePhotos(true);
-                return;
-              }
-              setPhotoHistoryBusy(true);
-              void clearProfilePhotoHistory(uid).then(() => store.setRetainReplacedProfilePhotos(false)).catch((error: unknown) => {
-                setPhotoHistoryError(error instanceof Error ? error.message : "Couldn't clear saved profile photo history.");
-              }).finally(() => setPhotoHistoryBusy(false));
-            }} />
-            <span><b>Keep replaced profile pictures</b><small>Stores replaced pictures in your private account history for future analytics. Turning this off deletes that history.</small></span>
-          </label>
-          {photoHistoryError && <p className="auth-message error" role="alert">{photoHistoryError}</p>}
-          <label className="photo-history-option">
-            <input type="checkbox" checked={state.retainAboutYouHistory} disabled={aboutHistoryBusy} onChange={(event) => {
-              const enabled = event.target.checked;
-              setAboutHistoryError("");
-              if (enabled) {
-                store.setRetainAboutYouHistory(true);
-                return;
-              }
-              setAboutHistoryBusy(true);
-              void clearAboutYouHistory(uid).then(() => store.setRetainAboutYouHistory(false)).catch((error: unknown) => {
-                setAboutHistoryError(error instanceof Error ? error.message : "Couldn't clear profile change history.");
-              }).finally(() => setAboutHistoryBusy(false));
-            }} />
-            <span><b>Keep About you change history</b><small>Saves previous profile details in your private account history for future analytics when you press Save. Turning this off deletes that history.</small></span>
-          </label>
-          {aboutHistoryError && <p className="auth-message error" role="alert">{aboutHistoryError}</p>}
           <p style={{ marginTop: 16 }}><button className="text-btn" onClick={() => go("settings")}>Open all settings</button></p>
         </section>
       </div>

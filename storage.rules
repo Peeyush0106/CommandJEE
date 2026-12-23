@@ -1,6 +1,7 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // Profile originals are kept for diagnostics: the client may add and read them, never overwrite or delete.
     match /users/{uid}/profile/{imageId} {
       function verifiedOwner() {
         return request.auth != null
@@ -8,8 +9,8 @@ service firebase.storage {
           && request.auth.token.email_verified == true;
       }
 
-      allow read, delete: if verifiedOwner();
-      allow create, update: if verifiedOwner()
+      allow read: if verifiedOwner();
+      allow create: if verifiedOwner()
         && request.resource.size <= 10 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
     }

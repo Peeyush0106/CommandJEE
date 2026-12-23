@@ -15,12 +15,21 @@ service cloud.firestore {
       allow read, write: if verifiedOwner(uid);
     }
 
+    // Append-only history: kept for diagnostics, so the client can read and add but never change or delete.
     match /users/{uid}/profilePhotoHistory/{photoId} {
-      allow read, write: if verifiedOwner(uid);
+      allow read, create: if verifiedOwner(uid);
     }
 
     match /users/{uid}/profileHistory/{historyId} {
-      allow read, write: if verifiedOwner(uid);
+      allow read, create: if verifiedOwner(uid);
+    }
+
+    // Click / keystroke / crash diagnostics. Only written once the diagnostics consent is recorded.
+    match /users/{uid}/diagnostics/{batchId} {
+      allow read: if verifiedOwner(uid);
+      allow create: if verifiedOwner(uid)
+        && request.resource.data.events.size() <= 300
+        && get(/databases/$(database)/documents/users/$(uid)/account/state).data.diagnosticsConsentAt is number;
     }
   }
 }

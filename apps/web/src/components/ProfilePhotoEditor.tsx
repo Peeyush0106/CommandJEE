@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
-import { deleteObject, ref, uploadBytes } from "firebase/storage";
+import { ref, uploadBytes } from "firebase/storage";
 import { doc, setDoc } from "firebase/firestore";
 import { db, storage } from "../lib/firebase";
 import { friendlyFirebaseError } from "../lib/firebaseErrors";
@@ -16,7 +16,6 @@ type Props = {
   size?: "lg" | "xl";
   showHint?: boolean;
   stackActions?: boolean;
-  retainPreviousPhoto?: boolean;
   onSave: (photoDataUrl: string, storagePath: string) => void;
 };
 type Offset = { x: number; y: number };
@@ -65,7 +64,7 @@ function cropImage(image: HTMLImageElement, zoom: number, offset: Offset): strin
   throw new Error("This image is too detailed to save as a profile picture. Try a smaller picture.");
 }
 
-export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStoragePath, size = "lg", showHint = true, stackActions = false, retainPreviousPhoto = false, onSave }: Props) {
+export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStoragePath, size = "lg", showHint = true, stackActions = false, onSave }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dragStart = useRef<{ pointerX: number; pointerY: number; offset: Offset } | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -116,6 +115,21 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
     }
   };
 
+  /**
+   * Pictures are never deleted from Storage. When the current picture is replaced or removed, a history record
+   * (original's storage path + the rescaled preview) is appended to Firestore, kept for diagnostics.
+   */
+  const recordHistory = async (action: "replaced" | "removed") => {
+    if (!photoDataUrl && !photoStoragePath) return;
+    if (!db) throw new Error("Firestore is unavailable to save the picture history.");
+    await setDoc(doc(db, "users", uid, "profilePhotoHistory", crypto.randomUUID()), {
+      storagePath: photoStoragePath,
+      photoDataUrl,
+      action,
+      replacedAt: Date.now(),
+    });
+  };
+
   const save = async () => {
     if (!storage || !file || !image) {
       setError("Choose an image before saving.");
@@ -123,39 +137,15 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
     }
     setSaving(true);
     setError("");
-    let uploadedPath = "";
     try {
-      const photoDataUrl = cropImage(image, zoom, offset);
-      uploadedPath = `users/${uid}/profile/${crypto.randomUUID()}`;
+      const newPreview = cropImage(image, zoom, offset);
+      const uploadedPath = `users/${uid}/profile/${crypto.randomUUID()}`;
       await uploadBytes(ref(storage, uploadedPath), file, { contentType: file.type });
-      if (retainPreviousPhoto && (photoDataUrl || photoStoragePath)) {
-        if (!db) throw new Error("Firestore is unavailable to save profile photo history.");
-        await setDoc(doc(db, "users", uid, "profilePhotoHistory", crypto.randomUUID()), {
-          storagePath: photoStoragePath,
-          photoDataUrl,
-          replacedAt: Date.now(),
-        });
-      } else if (photoStoragePath) {
-        try {
-          await deleteObject(ref(storage, photoStoragePath));
-        } catch {
-          onSave(photoDataUrl, uploadedPath);
-          setError("Your picture was updated, but the previous original couldn't be removed.");
-          clearEditor();
-          return;
-        }
-      }
-      onSave(photoDataUrl, uploadedPath);
+      await recordHistory("replaced");
+      onSave(newPreview, uploadedPath);
       clearEditor();
     } catch (reason) {
-      if (uploadedPath) {
-        try { await deleteObject(ref(storage, uploadedPath)); }
-        catch {
-          setError("The picture couldn't be saved, and an unused upload may remain in storage. Contact support if this repeats.");
-          return;
-        }
-      }
-      setError(friendlyFirebaseError(reason, "We couldn't save the profile picture. Check Firebase Storage setup and try again."));
+      setError(friendlyFirebaseError(reason, reason instanceof Error ? reason.message : "We couldn't save the profile picture. Check Firebase Storage setup and try again."));
     } finally { setSaving(false); }
   };
 
@@ -165,12 +155,11 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
   };
 
   const remove = async () => {
-    if (storage && photoStoragePath) {
-      try { await deleteObject(ref(storage, photoStoragePath)); }
-      catch (reason) {
-        setError(friendlyFirebaseError(reason, "We couldn't remove the saved original image. Try again."));
-        return;
-      }
+    try {
+      await recordHistory("removed");
+    } catch (reason) {
+      setError(friendlyFirebaseError(reason, "We couldn't remove the picture. Try again."));
+      return;
     }
     onSave("", "");
   };
@@ -225,8 +214,8 @@ export default function ProfilePhotoEditor({ uid, name, photoDataUrl, photoStora
           setOffset((current) => clampOffset(current, nextZoom));
         }} />
       </Modal>}
-      {confirmReplace && <ConfirmDialog title="Replace profile picture?" message="Save this new crop and replace the current original image?" confirmLabel="Replace picture" danger onClose={() => setConfirmReplace(false)} onConfirm={() => void save()} />}
-      {confirmRemove && <ConfirmDialog title="Remove profile picture?" message="Remove the current picture and its saved original from your account?" confirmLabel="Remove picture" danger onClose={() => setConfirmRemove(false)} onConfirm={() => void remove()} />}
+      {confirmReplace && <ConfirmDialog title="Replace profile picture?" message="Save this new crop as your profile picture? The previous picture stays on file privately for app diagnostics." confirmLabel="Replace picture" onClose={() => setConfirmReplace(false)} onConfirm={() => void save()} />}
+      {confirmRemove && <ConfirmDialog title="Remove profile picture?" message="Remove your current profile picture? A copy stays on file privately for app diagnostics." confirmLabel="Remove picture" danger onClose={() => setConfirmRemove(false)} onConfirm={() => void remove()} />}
     </div>
   );
 }
